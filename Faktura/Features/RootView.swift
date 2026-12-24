@@ -27,12 +27,29 @@ private enum InvoiceFilter: String, CaseIterable {
     var receivables: Bool { self == .unpaid || self == .overdue }
 }
 
+struct InvoiceSummary {
+    private(set) var total: Decimal = 0
+    private(set) var outstanding: Decimal = 0
+    private(set) var overdue: Decimal = 0
+    var paid: Decimal { total - outstanding }
+    var upcoming: Decimal { outstanding - overdue }
+
+    init(invoices: [IssuedInvoice], balances: [UUID: Decimal], at date: Date = Date()) {
+        for invoice in invoices {
+            let balance = balances[invoice.id, default: invoice.total]
+            total += invoice.total
+            outstanding += balance
+            if invoice.isPastDue(at: date) { overdue += balance }
+        }
+    }
+}
+
 struct RootView: View {
     @ObservedObject var store: AppStore
     @State private var section: WorkspaceSection
-    init(store: AppStore, initialSection: WorkspaceSection = .invoices) {
+    init(store: AppStore, initialSection: WorkspaceSection? = nil) {
         self.store = store
-        _section = State(initialValue: initialSection)
+        _section = State(initialValue: initialSection ?? (store.invoices.isEmpty ? .invoices : .overview))
     }
     @State private var destination: WorkspaceSection?
     @State private var restoreSummary = ""
@@ -46,6 +63,7 @@ struct RootView: View {
     @State private var newInvoice = false
     @State private var importing = false
     @State private var error: String?
+    @State private var overviewFilter: InvoiceFilter = .all
     @State private var filter: InvoiceFilter = .all
     @State private var search = ""
     @State private var page = 0
@@ -69,18 +87,21 @@ struct RootView: View {
         left.issueDate == right.issueDate
             ? left.number.localizedStandardCompare(right.number) == .orderedDescending : left.issueDate > right.issueDate
     }
-    private func filtered(_ balances: [UUID: Decimal]) -> [IssuedInvoice] {
+    private func filtered(_ balances: [UUID: Decimal], filter: InvoiceFilter, search: String = "") -> [IssuedInvoice] {
+        guard filter != .drafts else { return [] }
         let source = filter == .archive ? store.archivedInvoices : store.invoices
         return source.filter { invoice in
             let remaining = balances[invoice.id, default: invoice.total]
             let matchesStatus =
                 filter == .archive || filter == .all || (filter == .unpaid && remaining > 0)
-                || (filter == .paid && remaining == 0) || (filter == .overdue && remaining > 0 && overdue(invoice))
+                || (filter == .paid && remaining == 0) || (filter == .overdue && remaining > 0 && invoice.isPastDue())
             return matchesStatus
                 && (search.isEmpty || "\(invoice.number) \(invoice.customer.name)".localizedStandardContains(search))
-        }.sorted(by: sorted)
+        }.sorted { left, right in
+            if filter.receivables && left.dueDate != right.dueDate { return left.dueDate < right.dueDate }
+            return sorted(left, right)
+        }
     }
-    private func overdue(_ invoice: IssuedInvoice) -> Bool { invoice.dueDate.date() < Calendar.current.startOfDay(for: Date()) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -221,20 +242,25 @@ struct RootView: View {
 
     private var onboarding: some View {
         VStack(alignment: .leading, spacing: 22) {
-            BrandMark().frame(width: 44, height: 44).foregroundStyle(Desk.accent)
-            Text("První faktura v Zapsáno").font(.largeTitle.bold())
-            Text("Pro české neplátce DPH · Jedna firma · Koruny").foregroundStyle(Desk.muted)
+            Image(systemName: "doc.badge.plus").font(.system(size: 30, weight: .light)).foregroundStyle(Desk.accent)
+            VStack(alignment: .leading, spacing: 9) {
+                Text("První faktura").font(.system(size: 26, weight: .semibold)).tracking(-0.6)
+                Text(
+                    store.company.hasValidICO
+                        ? "V nastavení otevřete Platby a doplňte bankovní účet."
+                        : "Vyplňte údaje firmy a účet pro převody. Zapsáno vystavuje faktury v korunách pro české neplátce DPH."
+                ).lineSpacing(3).foregroundStyle(Desk.muted)
+            }
+            HStack(spacing: 16) {
+                Button("Nastavit firmu", systemImage: "arrow.right") { section = .settings }.buttonStyle(DeskPrimaryButton())
+                Button("Začít konceptem") { newInvoice = true }.buttonStyle(.plain).foregroundStyle(Desk.accent)
+            }
             Divider()
-            Label(
-                store.company.hasValidICO ? "Doplňte bankovní účet v části Platby." : "Vyplňte údaje firmy a účet pro převody.",
-                systemImage: "building.2")
-            Button("Nastavit firmu", systemImage: "arrow.right") { section = .settings }.buttonStyle(DeskPrimaryButton())
             HStack {
                 Button("Převést z iDokladu…") { importing = true }
                 Button("Obnovit ze zálohy…", action: chooseRestore)
             }.buttonStyle(DeskSecondaryButton())
-            Button("Začít konceptem") { newInvoice = true }.buttonStyle(.link)
-        }.padding(36).frame(maxWidth: 560, alignment: .leading).background(Desk.surface, in: RoundedRectangle(cornerRadius: 16))
+        }.padding(32).frame(maxWidth: 470, alignment: .leading).deskPanel()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private func showAll(_ value: InvoiceFilter) {
@@ -245,58 +271,71 @@ struct RootView: View {
     }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                BrandMark().frame(width: 23, height: 23).foregroundStyle(Desk.accent)
-                Text(Brand.name).font(.system(size: 19, weight: .semibold)).fixedSize()
+            HStack(spacing: 9) {
+                BrandMark().frame(width: 19, height: 19).foregroundStyle(.white).padding(3)
+                    .background(Desk.primary, in: RoundedRectangle(cornerRadius: 7))
+                Text(Brand.name).font(.system(size: 16, weight: .semibold)).tracking(-0.4)
                 Spacer()
-                Button("Skrýt navigaci", systemImage: "sidebar.left") { sidebarVisible = false }.labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-            }.padding(.horizontal, 16).padding(.top, 24).padding(.bottom, 24)
-            VStack(alignment: .leading, spacing: 5) {
-                Text(store.company.name.isEmpty ? "Vaše podnikání" : store.company.name)
-                    .font(.system(size: 12, weight: .medium)).lineLimit(2)
-                Text(
-                    store.company.registrationNumber.isEmpty
-                        ? "Nastavte údaje dodavatele" : "IČO \(store.company.registrationNumber)"
-                )
-                .font(.system(size: 11)).foregroundStyle(Desk.muted)
-            }.padding(.horizontal, 22).padding(.bottom, 24)
-            nav(.overview, icon: "chart.bar.xaxis")
+                Button("Skrýt navigaci", systemImage: "sidebar.left") { sidebarVisible = false }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Desk.muted)
+            }.padding(.horizontal, 18).padding(.vertical, 26)
+            nav(.overview, icon: "square.grid.2x2")
             nav(.invoices, icon: "doc.text")
             nav(.clients, icon: "person.2")
-            nav(.catalog, icon: "list.bullet.rectangle")
+            nav(.catalog, icon: "tag")
             Spacer()
-            nav(.settings, icon: "slider.horizontal.3").keyboardShortcut(",")
-            Divider().padding(.horizontal, 22).padding(.vertical, 16)
-            Label("Uloženo na tomto Macu", systemImage: "internaldrive")
-                .font(.system(size: 11)).foregroundStyle(Desk.muted).padding(.horizontal, 22).padding(.bottom, 22)
-        }.frame(width: 205).background(Desk.canvas)
+            nav(.settings, icon: "gearshape").keyboardShortcut(",")
+            Divider().padding(.horizontal, 16).padding(.vertical, 14)
+            HStack(spacing: 10) {
+                Image(systemName: "building.2").foregroundStyle(Desk.muted).frame(width: 30, height: 30)
+                    .background(Desk.selection, in: RoundedRectangle(cornerRadius: 7))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(store.company.name.isEmpty ? "Vaše podnikání" : store.company.name)
+                        .font(.system(size: 12, weight: .medium)).lineLimit(2).help(store.company.name)
+                    Text(
+                        store.company.registrationNumber.isEmpty
+                            ? "Nastavte svou firmu" : "IČO \(store.company.registrationNumber)"
+                    )
+                    .font(.system(size: 11)).foregroundStyle(Desk.muted)
+                }
+            }.padding(.horizontal, 16).padding(.bottom, 20)
+        }.frame(width: 204).background(Desk.sidebar)
     }
     private func nav(_ title: WorkspaceSection, icon: String) -> some View {
-        Button {
+        let active = section == title
+        return Button {
             if section == .settings { destination = title } else { section = title }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 15)).frame(width: 20)
-                Text(title.rawValue).font(.system(size: 13, weight: section == title ? .medium : .regular))
+                Image(systemName: icon).font(.system(size: 14)).frame(width: 18)
+                    .foregroundStyle(active ? Desk.accent : Desk.muted)
+                Text(title.rawValue).font(.system(size: 13, weight: active ? .semibold : .regular))
                 Spacer()
-            }.padding(.horizontal, 12).frame(height: 36)
-                .foregroundStyle(section == title ? Color.primary : Desk.muted)
-                .background(section == title ? Desk.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
-        }.buttonStyle(.plain).padding(.horizontal, 12).padding(.bottom, 4)
-            .accessibilityAddTraits(section == title ? .isSelected : [])
+                if title == .invoices && !store.drafts.isEmpty {
+                    Text("\(store.drafts.count)").font(.caption.monospacedDigit()).foregroundStyle(Desk.muted)
+                        .help("Počet konceptů").accessibilityLabel("Koncepty: \(store.drafts.count)")
+                }
+            }.padding(.horizontal, 10).frame(height: 34)
+                .background(active ? Desk.selection : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }.buttonStyle(DeskRowButton()).clipShape(RoundedRectangle(cornerRadius: 6)).padding(.horizontal, 10).padding(.bottom, 3)
+            .accessibilityAddTraits(active ? .isSelected : [])
     }
+
     private var overview: some View {
         let currentBalances = balances
-        let pending = store.invoices.filter { currentBalances[$0.id, default: $0.total] > 0 }.sorted { $0.dueDate < $1.dueDate }
+        let rows = filtered(currentBalances, filter: overviewFilter)
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 HStack {
-                    DeskHeading(title: "Přehled", subtitle: "Vystavené faktury a pohledávky k dnešnímu dni")
+                    DeskHeading(
+                        title: "Přehled",
+                        subtitle: Date().formatted(
+                            .dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "cs_CZ"))))
                     Spacer()
                     newButton
                 }
-                metrics(currentBalances)
+                metrics(InvoiceSummary(invoices: store.invoices, balances: currentBalances))
                 if !store.company.readyToInvoice {
                     HStack(spacing: 16) {
                         VStack(alignment: .leading, spacing: 5) {
@@ -308,79 +347,98 @@ struct RootView: View {
                         Button("Nastavit firmu") { section = .settings }.buttonStyle(DeskSecondaryButton())
                     }.padding(20).background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
                 }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Čeká na úhradu").font(.system(size: 15, weight: .semibold))
-                        Text("\(pending.count)").font(.system(size: 12)).foregroundStyle(Desk.muted)
-                        Spacer()
-                        if !pending.isEmpty { Button("Všechny pohledávky") { showAll(.unpaid) }.buttonStyle(.link) }
-                    }
-                    if pending.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle").foregroundStyle(Desk.muted)
-                            Text(
-                                store.invoices.isEmpty
-                                    ? "Pohledávky se objeví po vystavení první faktury."
-                                    : "Všechny vystavené faktury jsou uhrazené."
-                            )
-                            .font(.system(size: 13)).foregroundStyle(Desk.muted)
-                            Spacer()
-                        }.padding(20).background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
-                    } else {
-                        VStack(spacing: 0) {
-                            tableHeader(true)
-                            invoiceRows(Array(pending.prefix(5)), currentBalances, receivables: true)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 14) {
+                        DeskTabs(values: [.all, .unpaid, .overdue], selection: $overviewFilter) {
+                            $0 == .all ? "Poslední faktury" : $0.rawValue
                         }
-                        .background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text("Poslední doklady").font(.system(size: 15, weight: .semibold))
                         Spacer()
-                        Button("Všechny faktury") { showAll(.all) }.buttonStyle(.link)
+                        Button {
+                            showAll(overviewFilter)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text("Otevřít seznam")
+                                Image(systemName: "arrow.right").font(.caption)
+                            }.font(.system(size: 12, weight: .medium)).foregroundStyle(Desk.muted)
+                        }.buttonStyle(.plain)
                     }
                     VStack(spacing: 0) {
                         if store.invoices.isEmpty {
-                            emptyInvoices
+                            firstInvoice
+                        } else if rows.isEmpty {
+                            Label(
+                                overviewFilter == .overdue ? "Žádné faktury po splatnosti." : "Všechny faktury jsou uhrazené.",
+                                systemImage: "checkmark.circle"
+                            )
+                            .foregroundStyle(Desk.muted).padding(32).frame(maxWidth: .infinity)
                         } else {
-                            invoiceRows(Array(store.invoices.sorted(by: sorted).prefix(4)), currentBalances)
+                            tableHeader(overviewFilter.receivables)
+                            invoiceRows(Array(rows.prefix(8)), currentBalances, receivables: overviewFilter.receivables)
                         }
-                    }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
+                    }.deskPanel()
                 }
             }.padding(24)
         }.background(Desk.canvas)
     }
+
     private var newButton: some View {
         Button("Nová faktura", systemImage: "plus") { newInvoice = true }
             .buttonStyle(DeskPrimaryButton()).keyboardShortcut("n", modifiers: .command)
     }
-    private func metrics(_ balances: [UUID: Decimal]) -> some View {
-        let unpaid = store.invoices.reduce(Decimal.zero) { $0 + balances[$1.id, default: $1.total] }
-        let late = store.invoices.filter(overdue).reduce(Decimal.zero) { $0 + balances[$1.id, default: $1.total] }
-        return HStack(spacing: 0) {
-            metric(
-                "Zbývá uhradit", value: unpaid, detail: "Ze všech vystavených faktur",
-                color: unpaid > 0 ? Desk.accent : Desk.muted, prominent: true)
-            Divider().padding(.vertical, 20)
-            metric("Po splatnosti", value: late, detail: "K dnešnímu dni", color: late > 0 ? Desk.warning : Desk.muted)
-            Divider().padding(.vertical, 20)
-            metric(
-                "Celkem vystaveno", value: store.invoices.reduce(0) { $0 + $1.total },
-                detail: "Doklady · \(store.invoices.count)", color: .primary)
-        }.frame(height: 112).background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
+    private func metrics(_ summary: InvoiceSummary) -> some View {
+        let portions: [(title: String, value: Decimal, color: Color)] = [
+            ("Uhrazeno", summary.paid, Desk.success),
+            ("Do splatnosti", summary.upcoming, Desk.accent),
+            ("Po splatnosti", summary.overdue, Desk.warning),
+        ]
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Zbývá uhradit").font(.system(size: 13, weight: .medium)).foregroundStyle(Desk.muted)
+                    Text(money(summary.outstanding)).font(.system(size: 32, weight: .semibold)).tracking(-0.9)
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 5) {
+                    Text("Celkem vystaveno").foregroundStyle(Desk.muted)
+                    Text(money(summary.total)).fontWeight(.medium).monospacedDigit()
+                }.font(.system(size: 13))
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    ForEach(portions, id: \.title) { portion in
+                        let value = portion.value
+                        if value > 0 && summary.total > 0 {
+                            let share = NSDecimalNumber(decimal: value / summary.total).doubleValue
+                            RoundedRectangle(cornerRadius: 2)
+                                .fill(portion.color)
+                                .padding(.horizontal, 1).frame(width: geometry.size.width * share)
+                        }
+                    }
+                }
+            }.frame(height: 7).background(summary.total == 0 ? Desk.line : .clear).accessibilityHidden(true)
+            HStack(spacing: 20) {
+                ForEach(portions, id: \.title) { portion in
+                    metric(portion.title, value: portion.value, color: portion.color)
+                }
+            }
+        }.padding(22).deskPanel()
     }
-    private func metric(_ title: String, value: Decimal, detail: String, color: Color, prominent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title).font(.system(size: 12)).foregroundStyle(Desk.muted)
-            Text(money(value)).font(.system(size: prominent ? 29 : 22, weight: .semibold))
-                .monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.75)
-            Text(detail).font(.system(size: 11)).foregroundStyle(Desk.muted)
-        }.padding(.horizontal, 20).frame(maxWidth: .infinity, alignment: .leading)
+
+    private func metric(_ title: String, value: Decimal, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(title).font(.system(size: 12)).foregroundStyle(Desk.muted)
+            }
+            Text(money(value)).font(.system(size: 17, weight: .medium))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
+
     private var invoicesView: some View {
         let currentBalances = balances
-        let rows = filtered(currentBalances)
+        let rows = filtered(currentBalances, filter: filter, search: search)
         let remaining = rows.reduce(Decimal.zero) { $0 + currentBalances[$1.id, default: $1.total] }
         return VStack(alignment: .leading, spacing: 20) {
             HStack {
@@ -390,25 +448,10 @@ struct RootView: View {
                 Button("Import PDF", systemImage: "square.and.arrow.down") { importing = true }.buttonStyle(DeskSecondaryButton())
                 newButton
             }
-            VStack(spacing: 0) {
-                HStack(spacing: 16) {
-                    HStack(spacing: 0) {
-                        ForEach(InvoiceFilter.allCases, id: \.self) { value in
-                            Button {
-                                filter = value
-                            } label: {
-                                VStack(spacing: 10) {
-                                    Text(value.rawValue).font(.system(size: 12, weight: filter == value ? .medium : .regular))
-                                        .foregroundStyle(filter == value ? Color.primary : Desk.muted)
-                                    Rectangle().fill(filter == value ? Desk.primary : .clear).frame(height: 2)
-                                }.padding(.horizontal, 5).padding(.top, 10)
-                            }.buttonStyle(.plain).accessibilityAddTraits(filter == value ? .isSelected : [])
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    DeskSearchField(placeholder: "Číslo nebo odběratel", text: $search).frame(width: 175).padding(.bottom, 5)
-                }
-                Divider()
+            HStack(spacing: 8) {
+                DeskTabs(values: InvoiceFilter.allCases, selection: $filter) { $0.rawValue }
+                Spacer(minLength: 0)
+                DeskSearchField(placeholder: "Číslo nebo odběratel", text: $search).frame(width: 175)
             }
             if filter == .drafts {
                 draftsView
@@ -450,8 +493,7 @@ struct RootView: View {
                             Button("Další") { page += 1 }.disabled((page + 1) * pageSize >= rows.count)
                         }
                     }.font(.system(size: 11)).padding(.horizontal, 16).frame(height: 40)
-                }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Desk.line))
+                }.deskPanel()
             }
         }.padding(24).background(Desk.canvas)
             .onChange(of: search) { page = 0 }.onChange(of: filter) { page = 0 }
@@ -492,18 +534,19 @@ struct RootView: View {
                         "Žádné odpovídající koncepty", systemImage: "pencil",
                         description: Text("Rozpracovanou fakturu můžete kdykoliv uložit jako koncept."))
                 }
-            }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
+            }.deskPanel()
         }
     }
     private func tableHeader(_ receivables: Bool) -> some View {
         HStack(spacing: 12) {
             Text("Číslo").frame(width: 94, alignment: .leading)
             Text("Odběratel").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Splatnost").frame(width: 85, alignment: .trailing)
+            Text("Vystaveno").frame(width: 96, alignment: .leading)
+            Text("Splatnost").frame(width: 96, alignment: .leading)
             Text("Stav").frame(width: 112, alignment: .leading)
             Text(receivables ? "Zbývá" : "Celkem").frame(width: 124, alignment: .trailing)
             Spacer().frame(width: 10)
-        }.font(.system(size: 11)).foregroundStyle(Desk.muted).padding(.horizontal, 16).frame(height: 36)
+        }.deskColumnTitles()
     }
     private func invoiceRows(_ invoices: [IssuedInvoice], _ balances: [UUID: Decimal], receivables: Bool = false) -> some View {
         return ForEach(invoices) { invoice in
@@ -512,20 +555,15 @@ struct RootView: View {
                 selectedInvoice = invoice
             } label: {
                 HStack(spacing: 12) {
-                    Text(invoice.number).font(.system(size: 13, weight: .medium)).lineLimit(1).help(invoice.number).frame(
-                        width: 94, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(invoice.customer.name).font(.system(size: 13)).lineLimit(1).help(invoice.customer.name)
-                        Text("Vystaveno \(dayText(invoice.issueDate))").font(.system(size: 11)).foregroundStyle(Desk.muted)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(dayText(invoice.dueDate)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Desk.muted).frame(
-                        width: 85, alignment: .trailing)
-                    StatusBadge(
-                        label: remaining == 0
-                            ? "Uhrazeno"
-                            : (overdue(invoice) ? "Po splatnosti" : (remaining < invoice.total ? "Část uhrazena" : "Neuhrazeno")),
-                        color: remaining > 0 && overdue(invoice) ? Desk.warning : Desk.muted
-                    ).frame(width: 112, alignment: .leading)
+                    Text(invoice.number).font(.system(size: 12, design: .monospaced)).foregroundStyle(Desk.muted)
+                        .lineLimit(1).help(invoice.number).frame(width: 94, alignment: .leading)
+                    Text(invoice.customer.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .help(invoice.customer.name).frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        Text(dayText(invoice.issueDate))
+                        Text(dayText(invoice.dueDate))
+                    }.font(.system(size: 12)).monospacedDigit().foregroundStyle(Desk.muted).frame(width: 96, alignment: .leading)
+                    invoice.paymentBadge(remaining: remaining).frame(width: 112, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 3) {
                         Text(money(receivables ? remaining : invoice.total)).font(.system(size: 13, weight: .semibold))
                         if remaining > 0 && remaining < invoice.total {
@@ -534,8 +572,8 @@ struct RootView: View {
                         }
                     }.monospacedDigit().frame(width: 124, alignment: .trailing)
                     Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Desk.muted).frame(width: 10)
-                }.padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+                }.padding(.horizontal, 16).frame(minHeight: 49).contentShape(Rectangle())
+            }.buttonStyle(DeskRowButton())
                 .id(invoice.id)
                 .focused($focusedInvoice, equals: RowFocus(id: invoice.id, receivable: receivables))
                 .onKeyPress(.return) {
@@ -543,7 +581,7 @@ struct RootView: View {
                     return .handled
                 }
                 .onKeyPress(keys: [.upArrow, .downArrow]) { key in
-                    guard section == .invoices, let index = invoices.firstIndex(where: { $0.id == invoice.id }) else {
+                    guard let index = invoices.firstIndex(where: { $0.id == invoice.id }) else {
                         return .ignored
                     }
                     let next = index + (key.key == .downArrow ? 1 : -1)
@@ -554,22 +592,23 @@ struct RootView: View {
             Divider()
         }
     }
-    private var emptyInvoices: some View {
-        let firstRun = store.invoices.isEmpty && filter == .all && search.isEmpty
-        return VStack(spacing: 12) {
-            Text(firstRun ? "Vystavte první fakturu" : "Žádné odpovídající faktury").font(.system(size: 16, weight: .medium))
-            Text(
-                firstRun
-                    ? "Vystavte první doklad nebo importujte dosavadní PDF." : "Změňte hledání nebo vyberte jiný stav úhrady."
-            )
-            .font(.system(size: 12)).foregroundStyle(Desk.muted)
-            if !firstRun {
-                Button("Zrušit filtry") {
-                    search = ""
-                    filter = .all
-                }.buttonStyle(DeskSecondaryButton())
+    private var firstInvoice: some View {
+        ContentUnavailableView(
+            "Vystavte první fakturu", systemImage: "doc.badge.plus",
+            description: Text("Vytvořte nový doklad nebo importujte dosavadní PDF."))
+    }
+    @ViewBuilder private var emptyInvoices: some View {
+        if store.invoices.isEmpty && filter == .all && search.isEmpty {
+            firstInvoice
+        } else {
+            ContentUnavailableView {
+                Label("Žádné odpovídající faktury", systemImage: "doc.text.magnifyingglass")
+            } description: {
+                Text("Změňte hledání nebo vyberte jiný stav úhrady.")
+            } actions: {
+                Button("Zrušit filtry") { showAll(.all) }.buttonStyle(DeskSecondaryButton())
             }
-        }.padding(32).frame(maxWidth: .infinity)
+        }
     }
     private var errorPresented: Binding<Bool> { Binding(get: { error != nil }, set: { if !$0 { error = nil } }) }
     private func perform(_ action: () throws -> Void) { do { try action() } catch { self.error = error.localizedDescription } }

@@ -162,17 +162,16 @@ struct SettingsView: View {
                     Button("Uložit změny") { save() }.buttonStyle(DeskPrimaryButton()).disabled(!dirty).keyboardShortcut("s")
                 }
             }
-            Picker(
-                "Oblast",
+            DeskTabs(
+                values: SettingsTab.allCases,
                 selection: Binding(
                     get: { tab },
                     set: {
                         selectedTab = $0
                         requestChange()
                     })
-            ) {
-                ForEach(SettingsTab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Oblast nastavení")
+            ) { $0.rawValue }.accessibilityLabel("Oblast nastavení")
+            Divider()
             if !failure.isEmpty {
                 Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             } else if !feedback.isEmpty {
@@ -302,7 +301,7 @@ struct SettingsView: View {
                             }
                         }
                     }
-                }.padding(2)
+                }.frame(maxWidth: 880).padding(2).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.padding(24).background(Desk.canvas)
             .onAppear { reset() }
@@ -449,7 +448,7 @@ struct ClientsView: View {
                     Text("IČO").frame(width: 85, alignment: .leading)
                     Text("Kontakt").frame(width: 170, alignment: .leading)
                     Spacer().frame(width: 98)
-                }.font(.system(size: 11)).foregroundStyle(Desk.muted).padding(.horizontal, 16).frame(height: 36)
+                }.deskColumnTitles()
                 Divider()
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -519,8 +518,7 @@ struct ClientsView: View {
                     Text("Kontakty · \(clients.count)").font(.system(size: 11)).foregroundStyle(Desk.muted)
                     Spacer()
                 }.padding(.horizontal, 16).frame(height: 40)
-            }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8)).overlay(
-                RoundedRectangle(cornerRadius: 8).stroke(Desk.line))
+            }.deskPanel()
         }.padding(24).background(Desk.canvas)
             .sheet(isPresented: $showingForm) {
                 VStack(alignment: .leading, spacing: 24) {

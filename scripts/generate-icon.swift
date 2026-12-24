@@ -19,7 +19,7 @@ struct IconGenerator {
             let context = graphics.cgContext
             context.scaleBy(x: CGFloat(size) / 1024, y: CGFloat(size) / 1024)
             let tile = CGRect(x: 80, y: 80, width: 864, height: 864)
-            context.setFillColor(Brand.documentAccent.cgColor)
+            context.setFillColor(Brand.iconColor.cgColor)
             context.addPath(CGPath(roundedRect: tile, cornerWidth: 192, cornerHeight: 192, transform: nil))
             context.fillPath()
             // Draw the same top-down geometry that SwiftUI uses.

@@ -74,14 +74,14 @@ struct InvoiceEditor: View {
                     title: editingInvoiceID != nil ? "Upravit fakturu" : (existing == nil ? "Nová faktura" : "Upravit koncept"),
                     subtitle: editingInvoiceID != nil
                         ? "Změny uložíme včetně aktualizovaného PDF. Předchozí stav zůstane v bezpečnostní kopii."
-                        : "Odběratel, položky a hotovo. Údaje dodavatele se doplní z nastavení.")
+                        : supplier.name.isEmpty ? "Údaje dodavatele doplníte v nastavení." : "Dodavatel · \(supplier.name)")
                 Spacer()
                 StatusBadge(label: editingInvoiceID == nil ? "Koncept" : "Úprava dokladu", color: .secondary)
-            }.padding(.horizontal, 30).padding(.vertical, 24)
+            }.padding(.horizontal, 24).padding(.vertical, 17)
             Divider()
             ScrollView {
-                HStack(alignment: .top, spacing: 24) {
-                    VStack(spacing: 20) {
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 16) {
                         DeskCard(title: "Odběratel") {
                             if !store.clients.isEmpty {
                                 HStack {
@@ -109,23 +109,30 @@ struct InvoiceEditor: View {
                                     Text("Tato změna platí pouze pro doklad.").font(.caption)
                                 }
                             } label: {
-                                Text(customer.name.isEmpty ? "Zadat údaje odběratele" : customer.name)
+                                HStack {
+                                    Text(customer.name.isEmpty ? "Zadat údaje odběratele" : customer.name).fontWeight(.medium)
+                                    if !customer.name.isEmpty && !customer.address.isEmpty {
+                                        Text(customer.address.replacingOccurrences(of: "\n", with: ", ")).lineLimit(1)
+                                            .foregroundStyle(Desk.muted)
+                                    }
+                                }
                             }
                         }
-                        DeskCard(title: "Co fakturujete") {
+                        DeskCard(title: "") {
                             HStack {
-                                Button("Vybrat z ceníku", systemImage: "list.bullet.rectangle") { choosingCatalogItem = true }
-                                    .buttonStyle(DeskSecondaryButton())
+                                Text("Položky").font(.system(size: 14, weight: .semibold))
                                 Spacer()
                                 if let catalogFeedback {
                                     Text(catalogFeedback).font(.system(size: 11)).foregroundStyle(Desk.accent)
                                 }
+                                Button("Vybrat z ceníku", systemImage: "tag") { choosingCatalogItem = true }
+                                    .buttonStyle(DeskSecondaryButton())
                             }
                             HStack(spacing: 8) {
-                                Text("POPIS").frame(maxWidth: .infinity, alignment: .leading)
-                                Text("MNOŽ.").frame(width: 50)
-                                Text("JEDN.").frame(width: 40)
-                                Text("CENA / JEDN.").frame(width: 90, alignment: .trailing)
+                                Text("Popis").frame(maxWidth: .infinity, alignment: .leading)
+                                Text("Množství").frame(width: 62, alignment: .leading)
+                                Text("Jedn.").frame(width: 48, alignment: .leading)
+                                Text("Cena / jedn.").frame(width: 90, alignment: .trailing)
                                 Spacer().frame(width: 24)
                             }.font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                             ForEach($lines) { $line in
@@ -134,8 +141,8 @@ struct InvoiceEditor: View {
                                         TextField("Popis služby nebo zboží", text: $line.title, axis: .vertical).focused(
                                             $invalidLine, equals: line.id
                                         ).lineLimit(1...4).frame(maxWidth: .infinity).accessibilityLabel("Popis položky")
-                                        TextField("1", text: $line.quantity).frame(width: 50).accessibilityLabel("Množství")
-                                        TextField("ks", text: $line.unit).frame(width: 40).accessibilityLabel("Jednotka")
+                                        TextField("1", text: $line.quantity).frame(width: 62).accessibilityLabel("Množství")
+                                        TextField("ks", text: $line.unit).frame(width: 48).accessibilityLabel("Jednotka")
                                         TextField("0,00", text: $line.price).multilineTextAlignment(.trailing).frame(width: 90)
                                             .accessibilityLabel("Jednotková cena v CZK")
                                         Button(role: .destructive) {
@@ -149,19 +156,18 @@ struct InvoiceEditor: View {
                                             .foregroundStyle(.red)
                                     }
                                     HStack {
-                                        Button("Uložit do ceníku") { saveToCatalog(line) }.buttonStyle(.link).font(
-                                            .system(size: 11)
-                                        )
-                                        .help("Uloží popis, jednotku a jednotkovou cenu pro příští faktury.")
+                                        Button("Uložit do ceníku", systemImage: "bookmark") { saveToCatalog(line) }
+                                            .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(Desk.muted)
+                                            .help("Uloží popis, jednotku a jednotkovou cenu pro příští faktury.")
                                         Spacer()
-                                        Text(line.total).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                                        Text(line.total).font(.system(size: 12, weight: .medium)).monospacedDigit()
                                             .padding(.trailing, 32)
                                     }
                                 }
                             }
                             Button("Přidat položku", systemImage: "plus") {
                                 lines.append(LineInput(InvoiceLine(unit: store.preferences.unit)))
-                            }.buttonStyle(.link).font(.system(size: 12))
+                            }.buttonStyle(.plain).foregroundStyle(Desk.accent).font(.system(size: 12, weight: .medium))
                         }
                         if editingInvoiceID != nil {
                             DeskCard(title: "Dodavatel") {
@@ -173,9 +179,9 @@ struct InvoiceEditor: View {
                         DisclosureGroup("Texty na faktuře") {
                             DeskField(label: "Úvodní text", text: $note, multiline: true)
                             DeskField(label: "Platební podmínky", text: $paymentTerms, multiline: true)
-                        }.padding().background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
+                        }.padding().deskPanel()
                     }.padding(.bottom, 20)
-                    VStack(spacing: 18) {
+                    VStack(spacing: 16) {
                         DeskCard(title: "Doklad") {
                             DeskField(
                                 label: "Číslo faktury",
@@ -191,9 +197,6 @@ struct InvoiceEditor: View {
                                     automatic = true
                                 }.buttonStyle(.link)
                             }
-                            Text("Můžete přepsat. Duplicity ohlídáme.").font(.system(size: 11)).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Divider()
                             DatePicker(
                                 "Vystavení",
                                 selection: Binding(
@@ -212,39 +215,26 @@ struct InvoiceEditor: View {
                                         customDue = true
                                     }), displayedComponents: .date
                             ).font(.system(size: 12))
-                            DeskField(label: "Variabilní symbol", text: $symbol, placeholder: number.filter(\.isNumber))
-                            DeskField(label: "Konstantní symbol", text: $constantSymbol, placeholder: "Nepovinný")
+                            HStack(alignment: .top, spacing: 10) {
+                                DeskField(label: "Variabilní symbol", text: $symbol, placeholder: number.filter(\.isNumber))
+                                DeskField(label: "Konstantní symbol", text: $constantSymbol, placeholder: "Nepovinný")
+                            }
                         }
                         DeskCard(title: "K úhradě") {
                             DeskField(label: "Sleva v Kč", text: $discount, placeholder: "0,00")
-                            Text("Zadejte přesnou částku, kterou odečteme z faktury.").font(.system(size: 11)).foregroundStyle(
-                                .secondary
-                            ).fixedSize(horizontal: false, vertical: true)
                             Divider()
-                            Text(previewTotal).font(.system(size: 27, weight: .semibold)).foregroundStyle(Desk.accent)
-                                .monospacedDigit()
-                            Text("CZK · Nejste plátce DPH").font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(previewTotal).font(.system(size: 25, weight: .semibold)).tracking(-0.5)
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                            Text("CZK · Neplátce DPH").font(.system(size: 11)).foregroundStyle(Desk.muted)
                             if let adjustment = existing?.adjustment, adjustment != 0 {
                                 Text("\(existing?.adjustmentDescription ?? "Úprava částky"): \(money(adjustment))").font(
                                     .system(size: 11)
                                 ).foregroundStyle(.secondary)
                             }
                         }
-                        if supplier.name.isEmpty {
-                            Label(
-                                "Nejprve vyplňte svou firmu v Nastavení. Koncept můžete uložit už teď.",
-                                systemImage: "info.circle"
-                            ).font(.system(size: 12)).foregroundStyle(.secondary)
-                        } else {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text("DODAVATEL").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                                Text(supplier.name).font(.system(size: 12, weight: .medium))
-                                Text("IČO \(supplier.registrationNumber)").font(.system(size: 11)).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-                        }
-                    }.frame(width: 270)
-                }.padding(.horizontal, 30).padding(.vertical, 24)
-            }
+                    }.frame(width: 294)
+                }.padding(.horizontal, 24).padding(.vertical, 18)
+            }.background(Desk.sidebar)
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 if let error { Label(error, systemImage: "exclamationmark.circle").font(.system(size: 12)).foregroundStyle(.red) }
@@ -268,7 +258,8 @@ struct InvoiceEditor: View {
                         if let current = try? makeDraft(), current == original { dismiss() } else { confirmClose = true }
                     }.buttonStyle(DeskSecondaryButton()).keyboardShortcut(.cancelAction)
                     Spacer()
-                    Text(previewTotal).font(.title3.bold().monospacedDigit()).foregroundStyle(Desk.accent)
+                    Text("K úhradě").font(.system(size: 12)).foregroundStyle(Desk.muted)
+                    Text(previewTotal).font(.title3.bold().monospacedDigit()).padding(.trailing, 12)
                     Button("Náhled PDF", systemImage: "doc.text.magnifyingglass", action: showPreview).buttonStyle(
                         DeskSecondaryButton())
                     if editingInvoiceID == nil {
@@ -282,7 +273,7 @@ struct InvoiceEditor: View {
                         } catch { self.error = error.localizedDescription }
                     }.buttonStyle(DeskPrimaryButton())
                 }
-            }.padding(.horizontal, 30).padding(.vertical, 18).background(Desk.surface)
+            }.padding(.horizontal, 24).padding(.vertical, 14).background(Desk.canvas)
         }.frame(
             width: min(1040, (NSScreen.main?.visibleFrame.width ?? 1200) - 48),
             height: min(720, (NSScreen.main?.visibleFrame.height ?? 900) - 100)

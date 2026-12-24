@@ -32,6 +32,26 @@ import Testing
             dueDate: CalendarDate(year: 2026, month: 11, day: 13))
     }
 
+    @Test func overviewSeparatesPartialPaymentsFromOverdueBalancesAndExcludesArchivedInvoices() throws {
+        let invoice = try IssuedInvoice.issue(draft: draft(), number: "2026-01")
+        let balances: [UUID: Decimal] = [invoice.id: 150, UUID(): 700]
+        let summary = InvoiceSummary(invoices: [invoice], balances: balances, at: invoice.dueDate.date())
+        #expect(summary.total == invoice.total)
+        #expect(summary.paid == invoice.total - 150)
+        #expect(summary.outstanding == 150)
+        #expect(summary.upcoming == 150)
+        #expect(summary.overdue == 0)
+        let tomorrow = try CalendarDate(year: 2026, month: 11, day: 14).date()
+        let late = InvoiceSummary(invoices: [invoice], balances: balances, at: tomorrow)
+        #expect(late.upcoming == 0)
+        #expect(late.overdue == 150)
+        #expect(late.paid + late.upcoming + late.overdue == invoice.total)
+        let paid = InvoiceSummary(invoices: [invoice], balances: [invoice.id: 0], at: tomorrow)
+        #expect(paid.paid == invoice.total)
+        #expect(paid.overdue == 0)
+        #expect(InvoiceSummary(invoices: [], balances: balances).outstanding == 0)
+    }
+
     @Test func catalogDeduplicatesNormalizedRatesButPreservesDistinctPricesAndInvoiceSnapshots() throws {
         try withDirectory { directory in
             let original: IssuedInvoice

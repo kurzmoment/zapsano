@@ -64,7 +64,7 @@ struct CatalogView: View {
                                     editor = item
                                 } label: {
                                     CatalogItemLabel(item: item)
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(DeskRowButton())
                                 Button {
                                     editor = item
                                 } label: {
@@ -79,8 +79,7 @@ struct CatalogView: View {
                             Divider()
                         }
                     }
-                }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Desk.line))
+                }.deskPanel()
             }
         }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Desk.canvas)
             .sheet(item: $editor) { item in
@@ -203,7 +202,7 @@ struct CatalogPickerView: View {
                             Divider()
                         }
                     }
-                }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
+                }.deskPanel()
             }
         }.padding(26).frame(width: 760, height: min(600, (NSScreen.main?.visibleFrame.height ?? 900) - 120)).background(
             Desk.canvas)

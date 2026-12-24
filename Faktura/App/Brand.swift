@@ -4,6 +4,7 @@ import SwiftUI
 /// Display identity only. The bundle identifier and data directory remain stable across renames.
 enum Brand {
     static let name = "Zapsáno"
+    static let iconColor = NSColor(srgbRed: 0.35, green: 0.32, blue: 0.84, alpha: 1)
     static let documentInk = NSColor(srgbRed: 0.09, green: 0.11, blue: 0.14, alpha: 1)
     static let documentAccent = NSColor(srgbRed: 0.11, green: 0.32, blue: 0.64, alpha: 1)
     static let documentTint = NSColor(srgbRed: 0.95, green: 0.96, blue: 0.98, alpha: 1)

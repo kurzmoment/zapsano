@@ -6,7 +6,7 @@ import FakturaCore
 /// Renders the immutable invoice snapshot. The caller archives the returned bytes once.
 @MainActor
 enum InvoicePDFRenderer {
-    static let templateVersion = 9
+    static let templateVersion = 10
 
     private static let ink = Brand.documentInk
     private static let muted = NSColor(srgbRed: 0.38, green: 0.40, blue: 0.44, alpha: 1)
@@ -32,6 +32,8 @@ enum InvoicePDFRenderer {
         let page = PageWriter(
             context: context, bounds: mediaBox, invoiceNumber: invoice.number, preferences: preferences,
             reconstructed: reconstructed)
+        // Keep long item lists compact enough for a single A4 sheet.
+        let compact = invoice.lines.count > 6
         page.beginPage()
         try page.columns([
             .init(text: "DODAVATEL", x: 44, width: 242, fontSize: 8, bold: true, color: muted),
@@ -39,20 +41,20 @@ enum InvoicePDFRenderer {
         ])
         page.space(4)
         try page.columns([
-            .init(text: invoice.supplier.name, x: 44, width: 242, fontSize: 10, bold: true),
-            .init(text: invoice.customer.name, x: 310, width: 241, fontSize: 10, bold: true),
+            .init(text: invoice.supplier.name, x: 44, width: 242, fontSize: 11, bold: true),
+            .init(text: invoice.customer.name, x: 310, width: 241, fontSize: 11, bold: true),
         ])
         page.space(3)
         try page.columns([
             .init(text: partyText(invoice.supplier), x: 44, width: 242, fontSize: 8.5),
             .init(text: partyText(invoice.customer), x: 310, width: 241, fontSize: 8.5),
         ])
-        page.space(10)
+        page.space(compact ? 10 : 24)
         page.dates(zero: invoice.total == 0, issueDate: date(invoice.issueDate), dueDate: date(invoice.dueDate))
-        page.space(6)
+        page.space(compact ? 8 : 16)
         if !invoice.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             try page.textBlock(invoice.note)
-            page.space(6)
+            page.space(compact ? 8 : 16)
         }
         page.tableHeader()
         for (index, line) in invoice.lines.enumerated() {
@@ -63,9 +65,9 @@ enum InvoicePDFRenderer {
                     .init(text: money(line.unitPrice, maximumFractionDigits: 38), x: 361, width: 85, alignment: .right),
                     .init(text: money(invoice.lineTotals[index]), x: 456, width: 95, alignment: .right),
                 ], repeatTableHeader: true)
-            page.space(1.5)
+            page.space(compact ? 1.5 : 6)
             page.rule()
-            page.space(1.5)
+            page.space(compact ? 1.5 : 6)
         }
         if let discount = invoice.discountAmount, discount > .zero {
             page.space(4)
@@ -91,7 +93,7 @@ enum InvoicePDFRenderer {
             page.space(8)
             try page.textBlock(terms, heading: "PLATEBNÍ PODMÍNKY")
         }
-        page.space(8)
+        page.space(compact ? 8 : 20)
         try page.paymentSummary(invoice: invoice)
         page.endPage()
         context.closePDF()
@@ -203,6 +205,7 @@ enum InvoicePDFRenderer {
         func beginPage(repeatTableHeader: Bool = false) {
             context.beginPDFPage(nil)
             pageNumber += 1
+            fill(x: 0, top: 0, width: bounds.width, height: bounds.height, color: .white)
             if let data = preferences.appearance.logo, let image = try? DocumentAppearance.image(data) {
                 let scale = min(105 / CGFloat(image.width), 42 / CGFloat(image.height))
                 let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
@@ -211,9 +214,11 @@ enum InvoicePDFRenderer {
             }
             y = 43
             drawFixed(
-                "FAKTURA", x: preferences.appearance.logo == nil ? 44 : 177, top: y, width: 155, height: 30, size: 16, bold: true)
-            drawFittedLine(invoiceNumber, x: 337, top: y, width: 214, size: 18, color: accent, rightAligned: true)
-            y = 84
+                "FAKTURA", x: preferences.appearance.logo == nil ? 44 : 177, top: y, width: 155, height: 32, size: 20, bold: true)
+            drawFittedLine(invoiceNumber, x: 337, top: y, width: 214, size: 20, color: accent, rightAligned: true)
+            y = 78
+            rule()
+            y = 94
             if repeatTableHeader { tableHeader() }
         }
 
@@ -258,7 +263,7 @@ enum InvoicePDFRenderer {
 
         func tableHeader() {
             ensureSpace(28 + minimumLineHeight(Column(text: "Položka", x: 44, width: 231)))
-            fill(x: 36, top: y - 5, width: 523, height: 25, color: paper)
+            fill(x: 44, top: y + 16, width: 507, height: 0.8, color: accent)
             drawFixed("Položka", x: 44, top: y, width: 231, height: 18, size: 8.5, bold: true, color: accent)
             drawFixed("Množství", x: 285, top: y, width: 66, height: 18, size: 8.5, bold: true, alignment: .right, color: accent)
             drawFixed(
@@ -304,10 +309,11 @@ enum InvoicePDFRenderer {
                 + measuredHeight(bank) + 26
             let panelHeight = max(qrImage == nil ? 0 : 148, rightHeight + 24)
             // Ordinary payment summaries stay whole. Pathological long bank text can continue on the next page.
-            ensureSpace(min(panelHeight, bottom - 84))
+            ensureSpace(min(panelHeight, bottom - 94))
             let start = y
             let startingPage = pageNumber
-            fill(x: 36, top: start, width: 523, height: min(panelHeight, bottom - start), color: paper)
+            let tint = accent.blended(withFraction: 0.945, of: .white) ?? paper
+            fill(x: 36, top: start, width: 523, height: min(panelHeight, bottom - start), color: tint)
             if let qrImage {
                 // A 12pt quiet zone around the 96pt matrix is at least four modules for this payload.
                 fill(x: 44, top: start + 8, width: 120, height: 120, color: .white)

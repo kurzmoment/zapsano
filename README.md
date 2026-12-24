@@ -4,7 +4,7 @@ Fakturace pro české neplátce DPH na Macu. Jedna firma, české koruny, platba
 
 [Stáhnout aplikaci pro Apple Silicon](https://www.krzmnt.cz/aplikace/zapsano#download) · [Vydání na GitHubu](https://github.com/kurzmoment/zapsano/releases)
 
-> **Aktualizace z 0.2.0** — Před instalací exportujte v původní verzi JSON zálohu a starou aplikaci ukončete. Verze 0.3.0 načte dosavadní evidenci. Po prvním zápisu používá datový formát 2, který starší aplikace neotevře. Původní zálohu si uschovejte. Nikdy nespouštějte nad stejnou evidencí současně starou a novou verzi.
+> **Aktualizace z 0.2.0** — Před instalací exportujte v původní verzi JSON zálohu a starou aplikaci ukončete. Verze 0.3 a 0.4 načtou dosavadní evidenci. Po prvním zápisu používá datový formát 2, který verze 0.2 neotevře. Původní zálohu si uschovejte. Nikdy nespouštějte nad stejnou evidencí současně starou a novou verzi.
 
 ![Přehled faktur na ukázkových datech](docs/screenshots/overview.png)
 
@@ -19,6 +19,8 @@ Fakturace pro české neplátce DPH na Macu. Jedna firma, české koruny, platba
 ![Editor konceptu s ukázkovými daty](docs/screenshots/invoice.png)
 
 ## Evidence
+
+Pokud už máte vystavené faktury, po spuštění se otevře Přehled. Ukazuje zaplacenou částku a zůstatek rozdělený podle splatnosti. V seznamu pod souhrnem můžete přepínat mezi posledními fakturami, neuhrazenými a těmi po splatnosti. Volba **Otevřít seznam** zachová vybraný filtr.
 
 - Ukládejte koncepty, přesná desetinná množství, slevy a sazby. Přidání do ceníku je výchozím nastavením ruční.
 - Import podporuje vybrané jednostránkové textové PDF iDokladu pro neplátce. První import do prázdné evidence může nastavit firmu. Platební účet pro nové faktury vyplňte zvlášť. Zkontrolujte IČO, částky a stav úhrady. U neznámého data platby není nutné vymýšlet datum.

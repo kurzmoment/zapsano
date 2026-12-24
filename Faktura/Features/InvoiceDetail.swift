@@ -31,16 +31,6 @@ struct InvoiceDetail: View {
     }
     private var remaining: Decimal { (try? invoice.outstanding(payments: store.payments)) ?? invoice.total }
 
-    private var overdue: Bool {
-        guard let today = try? CalendarDate(date: Date()) else { return false }
-        return remaining > 0 && invoice.dueDate < today
-    }
-    private var status: String {
-        if remaining == 0 { return "Uhrazeno" }
-        if overdue { return "Po splatnosti" }
-        return remaining < invoice.total ? "Část uhrazena" : "Neuhrazeno"
-    }
-
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
@@ -162,7 +152,7 @@ struct InvoiceDetail: View {
         VStack(alignment: .leading, spacing: 15) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(invoice.number).font(.system(size: 22, weight: .semibold)).textSelection(.enabled)
-                StatusBadge(label: status, color: overdue ? Desk.warning : Desk.muted)
+                invoice.paymentBadge(remaining: remaining)
                 Text(invoice.customer.name).font(.system(size: 14, weight: .medium)).fixedSize(horizontal: false, vertical: true)
                 Text(invoice.customer.address).font(.system(size: 12)).foregroundStyle(Desk.muted).fixedSize(
                     horizontal: false, vertical: true)
