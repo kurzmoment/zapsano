@@ -1,98 +1,57 @@
 # Zapsáno
 
-**Vystavit. Odeslat. Zapsáno.**
+Fakturace pro české neplátce DPH na Macu. Jedna firma, české koruny, platba převodem. Aplikace běží lokálně. Na vyžádání odesílá IČO do veřejného registru ARES.
 
-Nativní fakturace pro Mac, zaměřená na české neplátce DPH. Klienti, ceník, faktury v korunách, PDF s QR platbou a evidence úhrad v jedné lokální aplikaci.
+[Stáhnout aplikaci pro Apple Silicon](https://www.krzmnt.cz/aplikace/zapsano#download) · [Vydání na GitHubu](https://github.com/kurzmoment/zapsano/releases)
 
-![Zapsáno — přehled s ukázkovými daty](docs/screenshots/overview.png)
+> **Aktualizace z 0.2.0** — Před instalací exportujte v původní verzi JSON zálohu a starou aplikaci ukončete. Verze 0.3.0 načte dosavadní evidenci. Po prvním zápisu používá datový formát 2, který starší aplikace neotevře. Původní zálohu si uschovejte. Nikdy nespouštějte nad stejnou evidencí současně starou a novou verzi.
 
-> Projekt je ve vývoji. Před použitím s vlastními doklady ověřte údaje a vzorové PDF a vytvořte zálohu. Screenshoty obsahují pouze ukázková data.
+![Přehled faktur na ukázkových datech](docs/screenshots/overview.png)
 
-## Co umí
+## První doklad
 
-- Klienti, ceník služeb a zboží, koncepty a vlastní číselná řada.
-- Faktury s desetinným množstvím, slevou, splatností a variabilním symbolem.
-- Náhled, export a tisk českého PDF; lokální generování platebního QR kódu.
-- Evidence částečných úhrad a filtry neuhrazených faktur a dokladů po splatnosti.
-- Duplikace a úpravy vlastních faktur s bezpečnostní zálohou.
-- Doplnění údajů firmy z veřejného ARES podle IČO na vyžádání.
-- Záloha a obnova včetně PDF, import podporovaných textových PDF.
+1. V **Nastavení → Firma** vyplňte jméno, osmimístné IČO a adresu. Můžete využít ARES. Údaje zkontrolujte a uložte.
+2. V **Platbách** zadejte české číslo účtu nebo IBAN. Pokud vyplníte obojí, aplikace zkontroluje shodu. Ověřte si vlastníka účtu. QR je volitelné.
+3. Ve **Fakturách** potvrďte návaznost na poslední vydané číslo, pokud přecházíte z jiného systému. Nová řada začíná aktuálním rokem a pořadím 1. Při změně roku potvrďte novou řadu. Nastavte splatnost, jednotku, symbol a případné texty.
+4. Ve **Vzhledu PDF** zvolte barvu, případně přidejte logo v PNG či JPEG do 2 MB, maximálně 4096 × 4096 pixelů. Neutrální šablona neobsahuje logo autora.
+5. Vyberte odběratele, vyplňte položky a před vystavením zkontrolujte náhled. PDF exportujte nebo vytiskněte. Odeslání zákazníkovi je na vás.
 
-Rozsah je **jedna firma, neplátce DPH, CZK**. Nejde o kompletní účetnictví ani daňové přiznání. Aplikace neodesílá faktury e-mailem a neprovádí bankovní platby; exportované PDF odešlete vlastním způsobem.
+![Editor konceptu s ukázkovými daty](docs/screenshots/invoice.png)
 
-## Spuštění ze zdrojů
+## Evidence
 
-Potřebujete **macOS 15+**, **Swift 6.0+** a Xcode nebo Command Line Tools s odpovídajícím SDK. Projekt používá Apple frameworky a místní balíček `FakturaCore`, bez vzdálených Swift balíčků.
+- Ukládejte koncepty, přesná desetinná množství, slevy a sazby. Přidání do ceníku je výchozím nastavením ruční.
+- Import podporuje vybrané jednostránkové textové PDF iDokladu pro neplátce. První import do prázdné evidence může nastavit firmu. Platební účet pro nové faktury vyplňte zvlášť. Zkontrolujte IČO, částky a stav úhrady. U neznámého data platby není nutné vymýšlet datum.
+- Částečné platby a storna mění zůstatek v evidenci. QR na původním dokladu zachovává původní celkovou částku.
+- Vlastní doklad lze opravit, předchozí verze PDF zůstane dostupná v detailu. Archiv vyřadí doklad z aktivního přehledu a zachová jeho číslo a historii. U chybného importu nejprve stornujte případné úhrady.
+- Aplikace nepokrývá DPH, účetnictví, přijaté faktury, zálohové ani opravné daňové doklady. Neprovádí platby. Projekt je ve vývoji.
 
-Po klonování otevřete složku repozitáře v terminálu:
+## Data, zálohy a obnova
+
+Vydaná aplikace používá složku `~/Library/Application Support/Faktura/`. Druhá instance používající stejnou evidenci se nespustí. Vývojová a ukázková data mají samostatné adresáře.
+
+V **Nastavení → Data a zálohy** exportujte JSON včetně PDF a kontrolních součtů na bezpečné místo. **Zálohy nejsou šifrované.** Bezpečnostní kopie ve stejné složce nenahrazují externí zálohu. Před obnovou, úpravou vydané faktury, archivací nebo smazáním konceptu vzniká automatická kopie. Nová verze uchovává 20 posledních automatických kopií, starší soubory z verze 0.2 zachovává.
+
+Obnova přijímá JSON i soubory `.fakturabackup`. Ověří vazby a čitelnost PDF a před nahrazením evidence ukáže souhrn. Potom výslovně potvrďte číslo v **Nastavení → Faktury**. Při chybě otevření databáze lze obnovit zálohu do samostatné složky. Původní soubory ponechte beze změny.
+
+Záloha bez originálu PDF je odmítnuta. U vlastního dokladu ze starší instalace bez uloženého PDF umožňuje detail na výslovnou žádost vytvořit označenou rekonstrukci. U importů se originál negeneruje. Metadata se stále ukládají do jednoho záznamu, u velké evidence mohou být zálohy a zápisy náročné.
+
+## Vývoj
+
+macOS 15+, Swift 6 a odpovídající Xcode nebo Command Line Tools. Používají se frameworky Apple a místní balíček FakturaCore.
 
 ```sh
-swift build
+swift run Faktura --demo
 swift run Faktura
-```
-
-Nebo otevřete `Faktura.xcodeproj`, vyberte schéma **Faktura** a cíl **My Mac**. Technický název targetu, bundle ID a datová složka zůstávají `Faktura` kvůli návaznosti dat; aplikace se jmenuje **Zapsáno**.
-
-### Vlastní .app
-
-```sh
-zsh scripts/build-app.sh
-open build/Zapsáno.app
-```
-
-Výstupem je lokálně podepsaná aplikace pro architekturu aktuálního Macu. Skript neprovádí Developer ID podepsání ani notarizaci.
-
-## Kde začít s úpravami
-
-| Cesta | Účel |
-| --- | --- |
-| `Faktura/App/` | Vstupní bod a hlavní rozhraní |
-| `Faktura/Features/` | Faktury, klienti, nastavení a další obrazovky |
-| `Faktura/Persistence/` | SwiftData úložiště, zálohy a obnova |
-| `Faktura/Documents/` | PDF a související dokumenty |
-| `Faktura/Services/` | Integrace a pomocné služby |
-| `Packages/FakturaCore/` | Pravidla faktur, plateb a výpočtů |
-| `Tests/FakturaAppTests/` | Testy aplikace, importu, úložiště a PDF |
-| `Branding/` | Ikona aplikace |
-
-Při úpravách zachovejte přesné desetinné výpočty, číslování faktur a ochranu existujících dokladů. Importované doklady se nepřepisují jako vlastní faktury.
-
-```sh
 swift test
 swift test --package-path Packages/FakturaCore
+zsh scripts/build-dmg.sh
 ```
 
-Volitelný původní experiment s úložištěm má vlastní testy:
+Ukázkový režim ukládá syntetické doklady do `Zapsano-Demo`. Debug sestavení a spuštění z terminálu používají `Zapsano-Development`. V Xcode zvolte schéma Faktura a cíl My Mac. Skript sestaví aplikaci, DMG pro architekturu použitého Macu a soubor SHA-256 ve složce build. Jde o lokální podpis bez Developer ID a notarizace Apple.
 
-```sh
-swift test --package-path Prototypes/PersistenceProbe
-```
+Rozhraní najdete v `Faktura/Features`, úložiště v `Faktura/Persistence`, generování dokladů v `Faktura/Documents`, import a ARES v `Faktura/Services`. Výpočty jsou v `Packages/FakturaCore`. Historický experiment v `Prototypes/PersistenceProbe` není součástí produkční aplikace.
 
-Pro izolované testy použijte `AppStore(directory:)` s dočasnou složkou, stejně jako existující testy. Běžné spuštění používá osobní úložiště; aplikace aktuálně nemá přepínač `--demo`.
+Pro příspěvky vytvořte samostatnou větev a přidejte testy změněných pravidel. Při změně dat popište migraci a kompatibilitu. Do repozitáře ani hlášení chyb nepřidávejte skutečné faktury, kontakty nebo zálohy.
 
-## Data a zálohy
-
-Data se ukládají do `~/Library/Application Support/Faktura/`. V **Nastavení → Exportovat zálohu** vytvoříte JSON zálohu s doklady, klienty, úhradami a PDF včetně kontrolních součtů. Zálohy nejsou šifrované.
-
-Před úpravami, smazáním a obnovou vznikají bezpečnostní kopie. Po obnově potvrďte další číslo faktury podle posledního skutečně vydaného dokladu. Nekopírujte pouze otevřený SQLite/SwiftData soubor jako jedinou zálohu.
-
-## Omezení
-
-- Bez DPH, přijatých faktur, evidence nákladů, zálohových a opravných dokladů.
-- Import podporuje ověřené jednostránkové textové PDF iDokladu pro neplátce DPH; nejde o univerzální OCR.
-- Metadata se zatím načítají jako jeden verzovaný záznam; pro velké objemy je potřeba další optimalizace.
-- PDF šablona obsahuje výchozí logo autora. Pro vlastní použití upravte `Faktura/Resources/SupplierLogo.pdf` a příslušnou šablonu.
-
-## Příspěvky
-
-Forkněte projekt, změnu připravte v samostatné větvi a přidejte testy pro dotčená pravidla. U změn datového formátu popište migraci a kompatibilitu záloh. Do issue ani pull requestů nepřikládejte skutečné faktury, bankovní údaje nebo zálohy klientů.
-
-## Další náhled
-
-![zapsano — ukázka další obrazovky](docs/screenshots/invoice.png)
-
-## Licence a použité prostředky
-
-Zdrojový kód: [MIT](LICENSE) © 2026 Matěj Kratochvíl.
-
-Oznámení k písmu Manrope zůstává v [`Manrope-OFL.txt`](Faktura/Resources/Manrope-OFL.txt); původ vloženého loga a podmínky použitých prostředků popisuje [`SupplierLogo-Provenance.txt`](Faktura/Resources/SupplierLogo-Provenance.txt). MIT nepřepisuje licence třetích stran.
+[MIT](LICENSE) © 2026 Matěj Kratochvíl

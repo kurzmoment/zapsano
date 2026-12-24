@@ -8,18 +8,6 @@ enum Brand {
     static let documentAccent = NSColor(srgbRed: 0.11, green: 0.32, blue: 0.64, alpha: 1)
     static let documentTint = NSColor(srgbRed: 0.95, green: 0.96, blue: 0.98, alpha: 1)
 
-    /// Personal supplier mark bundled with this single-company app; never read from another project at runtime.
-    static var supplierLogo: CGPDFDocument? {
-        if let url = Bundle.main.url(forResource: "SupplierLogo", withExtension: "pdf") {
-            return CGPDFDocument(url as CFURL)
-        }
-        #if SWIFT_PACKAGE
-        if let url = Bundle.module.url(forResource: "SupplierLogo", withExtension: "pdf") {
-            return CGPDFDocument(url as CFURL)
-        }
-        #endif
-        return nil
-    }
 }
 
 /// A folded Z drawn as a single ledger stroke. Shared vector geometry for the app and Dock icon.

@@ -1,0 +1,18 @@
+name: macOS
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test --package-path Packages/FakturaCore
+      - run: swift test
+      - run: xcodebuild -project Faktura.xcodeproj -scheme Faktura CODE_SIGNING_ALLOWED=NO build
+      - run: zsh scripts/build-app.sh
+      - run: |
+          codesign --verify --strict build/Zapsáno.app
+          test -f build/Zapsáno.app/Contents/Resources/AppIcon.icns
+          test ! -f build/Zapsáno.app/Contents/Resources/SupplierLogo.pdf

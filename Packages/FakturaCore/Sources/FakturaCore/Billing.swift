@@ -2,9 +2,11 @@ import Foundation
 
 public enum BillingError: Error, Equatable, LocalizedError {
     case invalidDecimal, invalidDate, missingParty, missingPartyAddress, missingSupplierRegistration, missingNumber, emptyLines
-    case invalidLine, invalidPayment, duplicatePayment, overpayment, invalidDueDate, invalidAdjustment, invalidDiscount, invalidIBAN
-    case invalidDomesticAccount, missingPaymentAccount, mismatchedPaymentAccounts, invalidQRAmount, invalidQRVariableSymbol, invalidQRConstantSymbol
-    case invalidCatalogItem
+    case invalidLine, invalidPayment, duplicatePayment, overpayment, invalidDueDate, invalidAdjustment, invalidDiscount,
+        invalidIBAN
+    case invalidDomesticAccount, missingPaymentAccount, mismatchedPaymentAccounts, invalidQRAmount, invalidQRVariableSymbol,
+        invalidQRConstantSymbol
+    case invalidCatalogItem, invalidICO
 
     public var errorDescription: String? {
         switch self {
@@ -21,14 +23,17 @@ public enum BillingError: Error, Equatable, LocalizedError {
         case .overpayment: "Úhrada převyšuje zbývající částku faktury."
         case .invalidDueDate: "Splatnost nesmí předcházet datu vystavení."
         case .invalidAdjustment: "Úprava částky musí mít popis, nejvýše dvě desetinná místa a nesmí vytvořit záporný součet."
-        case .invalidDiscount: "Sleva musí být nezáporná částka s nejvýše dvěma desetinnými místy a nesmí převýšit celkovou částku."
+        case .invalidDiscount:
+            "Sleva musí být nezáporná částka s nejvýše dvěma desetinnými místy a nesmí převýšit celkovou částku."
         case .invalidIBAN: "IBAN nemá platný formát nebo kontrolní součet. Zkontrolujte ho podle údajů banky."
-        case .invalidDomesticAccount: "České číslo účtu nemá platný formát nebo kontrolní součet. Použijte číslo účtu/kód banky, případně předčíslí-číslo účtu/kód banky."
-        case .missingPaymentAccount: "Pro QR platbu vyplňte bankovní účet nebo IBAN dodavatele."
+        case .invalidDomesticAccount:
+            "České číslo účtu nemá platný formát nebo kontrolní součet. Použijte číslo účtu/kód banky, případně předčíslí-číslo účtu/kód banky."
+        case .missingPaymentAccount: "Pro platbu převodem vyplňte bankovní účet nebo IBAN dodavatele."
         case .mismatchedPaymentAccounts: "Bankovní účet a IBAN označují různé účty. Před vytvořením QR platby údaje sjednoťte."
         case .invalidQRAmount: "QR platba vyžaduje kladnou částku v CZK, nejvýše 9 999 999,99 Kč a dvě desetinná místa."
         case .invalidQRVariableSymbol: "Variabilní symbol pro QR platbu musí obsahovat nejvýše 10 číslic."
         case .invalidQRConstantSymbol: "Konstantní symbol pro QR platbu musí obsahovat nejvýše 10 číslic."
+        case .invalidICO: "IČO dodavatele musí obsahovat osm číslic."
         case .invalidCatalogItem: "Ceníková položka vyžaduje popis a nezápornou jednotkovou cenu."
         }
     }
@@ -55,6 +60,15 @@ public enum BankAccountDetails {
         return iban
     }
 
+    public static func paymentTarget(_ supplier: Party) throws -> String {
+        let explicitIBAN = try BankAccountDetails.normalizedIBAN(supplier.iban ?? "")
+        let domestic = supplier.bankAccount.trimmingCharacters(in: .whitespacesAndNewlines)
+        let derivedIBAN = domestic.isEmpty ? nil : try BankAccountDetails.czechIBAN(from: domestic)
+        if let explicitIBAN, let derivedIBAN, explicitIBAN != derivedIBAN { throw BillingError.mismatchedPaymentAccounts }
+        guard let iban = explicitIBAN ?? derivedIBAN else { throw BillingError.missingPaymentAccount }
+        return iban
+    }
+
     /// Validates the Czech domestic account structure and both MOD 11 checksums.
     /// Does not check the existence of the bank/account or the identity of its owner.
     public static func czechIBAN(from account: String) throws -> String {
@@ -68,8 +82,10 @@ public enum BankAccountDetails {
         let base = String(accountParts.last!)
         let bank = String(parts[1])
         guard base.filter({ $0 != "0" }).count >= 2,
-              domesticChecksum(prefix), domesticChecksum(base) else { throw BillingError.invalidDomesticAccount }
-        let bban = bank + String(repeating: "0", count: 6 - prefix.count) + prefix
+            domesticChecksum(prefix), domesticChecksum(base)
+        else { throw BillingError.invalidDomesticAccount }
+        let bban =
+            bank + String(repeating: "0", count: 6 - prefix.count) + prefix
             + String(repeating: "0", count: 10 - base.count) + base
         let checkDigits = 98 - modulo97(Array((bban + "CZ00").utf8))
         let result = "CZ" + String(format: "%02d", checkDigits) + bban
@@ -101,17 +117,15 @@ public enum QRPayment {
     /// https://qr-platba.cz/pro-vyvojare/specifikace-formatu/
     public static func payload(invoice: IssuedInvoice) throws -> String {
         guard invoice.currency == "CZK", !invoice.total.isNaN, invoice.total > 0,
-              invoice.total <= Decimal(string: "9999999.99")!, BillingMath.rounded(invoice.total) == invoice.total else {
+            invoice.total <= Decimal(string: "9999999.99")!, BillingMath.rounded(invoice.total) == invoice.total
+        else {
             throw BillingError.invalidQRAmount
         }
         let symbol = try normalizedSymbol(invoice.variableSymbol, failure: .invalidQRVariableSymbol)
         let constantSymbol = try normalizedSymbol(invoice.constantSymbol, failure: .invalidQRConstantSymbol)
-        let explicitIBAN = try BankAccountDetails.normalizedIBAN(invoice.supplier.iban ?? "")
-        let domestic = invoice.supplier.bankAccount.trimmingCharacters(in: .whitespacesAndNewlines)
-        let derivedIBAN = domestic.isEmpty ? nil : try BankAccountDetails.czechIBAN(from: domestic)
-        if let explicitIBAN, let derivedIBAN, explicitIBAN != derivedIBAN { throw BillingError.mismatchedPaymentAccounts }
-        guard let iban = explicitIBAN ?? derivedIBAN else { throw BillingError.missingPaymentAccount }
-        let amountParts = NSDecimalNumber(decimal: invoice.total).stringValue.split(separator: ".", omittingEmptySubsequences: false)
+        let iban = try BankAccountDetails.paymentTarget(invoice.supplier)
+        let amountParts = NSDecimalNumber(decimal: invoice.total).stringValue.split(
+            separator: ".", omittingEmptySubsequences: false)
         let fraction = amountParts.count == 2 ? String(amountParts[1]) : ""
         let amount = String(amountParts[0]) + "." + fraction + String(repeating: "0", count: 2 - fraction.count)
         var fields = ["SPD", "1.0", "ACC:\(iban)", "AM:\(amount)", "CC:CZK"]
@@ -132,9 +146,10 @@ public enum DecimalInput {
     public static func parse(_ input: String) throws -> Decimal {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.range(of: #"^[+-]?[0-9]+(?:,[0-9]+)?$"#, options: .regularExpression) != nil,
-              text.filter({ $0.isNumber }).count <= 28,
-              let value = Decimal(string: text.replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX")),
-              !value.isNaN else { throw BillingError.invalidDecimal }
+            text.filter({ $0.isNumber }).count <= 28,
+            let value = Decimal(string: text.replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX")),
+            !value.isNaN
+        else { throw BillingError.invalidDecimal }
         return value
     }
 }
@@ -183,7 +198,8 @@ public struct CalendarDate: Codable, Hashable, Comparable, Sendable {
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let components = DateComponents(year: year, month: month, day: day)
         guard (1...9999).contains(year), let date = calendar.date(from: components),
-              calendar.dateComponents([.year, .month, .day], from: date) == components else {
+            calendar.dateComponents([.year, .month, .day], from: date) == components
+        else {
             throw BillingError.invalidDate
         }
         self.year = year
@@ -207,9 +223,10 @@ public struct CalendarDate: Codable, Hashable, Comparable, Sendable {
     private enum CodingKeys: String, CodingKey { case year, month, day }
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(year: container.decode(Int.self, forKey: .year),
-                      month: container.decode(Int.self, forKey: .month),
-                      day: container.decode(Int.self, forKey: .day))
+        try self.init(
+            year: container.decode(Int.self, forKey: .year),
+            month: container.decode(Int.self, forKey: .month),
+            day: container.decode(Int.self, forKey: .day))
     }
 }
 
@@ -219,13 +236,24 @@ public struct Party: Codable, Equatable, Sendable {
     public var taxNumber: String
     public var address: String
     public var email: String
+    public var hasValidICO: Bool {
+        registrationNumber.utf8.count == 8 && registrationNumber.utf8.allSatisfy { (48...57).contains($0) }
+    }
+    public var readyToInvoice: Bool {
+        hasValidICO && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && (try? BankAccountDetails.paymentTarget(self)) != nil
+    }
     public var bankAccount: String
     public var iban: String?
     public var phone: String?
     public var website: String?
     public var bic: String?
 
-    public init(name: String = "", registrationNumber: String = "", taxNumber: String = "", address: String = "", email: String = "", bankAccount: String = "", iban: String? = nil, phone: String? = nil, website: String? = nil, bic: String? = nil) {
+    public init(
+        name: String = "", registrationNumber: String = "", taxNumber: String = "", address: String = "", email: String = "",
+        bankAccount: String = "", iban: String? = nil, phone: String? = nil, website: String? = nil, bic: String? = nil
+    ) {
         self.name = name
         self.registrationNumber = registrationNumber
         self.taxNumber = taxNumber
@@ -255,7 +283,8 @@ public struct CatalogItem: Codable, Equatable, Identifiable, Sendable {
     public func validated() throws -> Self {
         let description = description.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !description.isEmpty, !unitPrice.isNaN, unitPrice >= 0 else { throw BillingError.invalidCatalogItem }
-        return Self(id: id, description: description, unit: unit.trimmingCharacters(in: .whitespacesAndNewlines), unitPrice: unitPrice)
+        return Self(
+            id: id, description: description, unit: unit.trimmingCharacters(in: .whitespacesAndNewlines), unitPrice: unitPrice)
     }
 }
 
@@ -283,7 +312,8 @@ public struct InvoiceLine: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum InvoiceTextDefaults {
-    public static let paymentTerms = "Dovolujeme si Vás upozornit, že v případě nedodržení data splatnosti uvedeného na faktuře Vám můžeme účtovat zákonný úrok z prodlení."
+    public static let paymentTerms =
+        "Dovolujeme si Vás upozornit, že v případě nedodržení data splatnosti uvedeného na faktuře Vám můžeme účtovat zákonný úrok z prodlení."
 }
 
 public struct InvoiceDraft: Codable, Equatable, Identifiable, Sendable {
@@ -302,7 +332,12 @@ public struct InvoiceDraft: Codable, Equatable, Identifiable, Sendable {
     public var paymentTerms: String?
     public var constantSymbol: String?
 
-    public init(id: UUID = UUID(), supplier: Party, customer: Party, lines: [InvoiceLine], issueDate: CalendarDate, dueDate: CalendarDate, note: String = "", variableSymbol: String = "", adjustment: Decimal? = nil, adjustmentDescription: String? = nil, requestedNumber: String? = nil, discountAmount: Decimal? = nil, paymentTerms: String? = InvoiceTextDefaults.paymentTerms, constantSymbol: String? = "0308") {
+    public init(
+        id: UUID = UUID(), supplier: Party, customer: Party, lines: [InvoiceLine], issueDate: CalendarDate, dueDate: CalendarDate,
+        note: String = "", variableSymbol: String = "", adjustment: Decimal? = nil, adjustmentDescription: String? = nil,
+        requestedNumber: String? = nil, discountAmount: Decimal? = nil, paymentTerms: String? = InvoiceTextDefaults.paymentTerms,
+        constantSymbol: String? = "0308"
+    ) {
         self.id = id
         self.supplier = supplier
         self.customer = customer
@@ -322,7 +357,8 @@ public struct InvoiceDraft: Codable, Equatable, Identifiable, Sendable {
     public func total() throws -> Decimal {
         if let adjustment {
             guard !adjustment.isNaN, BillingMath.rounded(adjustment) == adjustment,
-                  !(adjustmentDescription ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                !(adjustmentDescription ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
                 throw BillingError.invalidAdjustment
             }
         }
@@ -360,9 +396,11 @@ public struct IssuedInvoice: Codable, Equatable, Identifiable, Sendable {
     public static func issue(draft: InvoiceDraft, number: String) throws -> Self {
         guard !number.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw BillingError.missingNumber }
         guard !draft.supplier.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !draft.customer.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw BillingError.missingParty }
+            !draft.customer.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw BillingError.missingParty }
         guard !draft.supplier.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !draft.customer.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw BillingError.missingPartyAddress }
+            !draft.customer.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { throw BillingError.missingPartyAddress }
         guard !draft.supplier.registrationNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw BillingError.missingSupplierRegistration
         }
@@ -372,19 +410,22 @@ public struct IssuedInvoice: Codable, Equatable, Identifiable, Sendable {
         var customer = draft.customer
         supplier.iban = try BankAccountDetails.normalizedIBAN(supplier.iban ?? "")
         customer.iban = try BankAccountDetails.normalizedIBAN(customer.iban ?? "")
-        return try Self(id: draft.id, number: number, supplier: supplier, customer: customer,
-                        lines: draft.lines, lineTotals: draft.lines.map { try $0.total() }, issueDate: draft.issueDate, dueDate: draft.dueDate,
-                        note: draft.note, variableSymbol: draft.variableSymbol.isEmpty ? number.filter(\.isNumber) : draft.variableSymbol,
-                        total: draft.total(), currency: "CZK", calculationVersion: 1,
-                        adjustment: draft.adjustment, adjustmentDescription: draft.adjustmentDescription,
-                        discountAmount: draft.discountAmount, paymentTerms: draft.paymentTerms, constantSymbol: draft.constantSymbol)
+        return try Self(
+            id: draft.id, number: number, supplier: supplier, customer: customer,
+            lines: draft.lines, lineTotals: draft.lines.map { try $0.total() }, issueDate: draft.issueDate,
+            dueDate: draft.dueDate,
+            note: draft.note, variableSymbol: draft.variableSymbol.isEmpty ? number.filter(\.isNumber) : draft.variableSymbol,
+            total: draft.total(), currency: "CZK", calculationVersion: 1,
+            adjustment: draft.adjustment, adjustmentDescription: draft.adjustmentDescription,
+            discountAmount: draft.discountAmount, paymentTerms: draft.paymentTerms, constantSymbol: draft.constantSymbol)
     }
 
     public func editableDraft() -> InvoiceDraft {
-        InvoiceDraft(id: id, supplier: supplier, customer: customer, lines: lines,
-                     issueDate: issueDate, dueDate: dueDate, note: note, variableSymbol: variableSymbol,
-                     adjustment: adjustment, adjustmentDescription: adjustmentDescription,
-                     requestedNumber: number, discountAmount: discountAmount, paymentTerms: paymentTerms, constantSymbol: constantSymbol)
+        InvoiceDraft(
+            id: id, supplier: supplier, customer: customer, lines: lines,
+            issueDate: issueDate, dueDate: dueDate, note: note, variableSymbol: variableSymbol,
+            adjustment: adjustment, adjustmentDescription: adjustmentDescription,
+            requestedNumber: number, discountAmount: discountAmount, paymentTerms: paymentTerms, constantSymbol: constantSymbol)
     }
 
     public func outstanding(payments: [Payment]) throws -> Decimal {
@@ -393,7 +434,8 @@ public struct IssuedInvoice: Codable, Equatable, Identifiable, Sendable {
 
     public func validatePayment(_ payment: Payment, existing: [Payment]) throws {
         guard payment.invoiceID == id, payment.reversedAt == nil, !payment.amount.isNaN,
-              payment.amount > 0, BillingMath.rounded(payment.amount) == payment.amount else { throw BillingError.invalidPayment }
+            payment.amount > 0, BillingMath.rounded(payment.amount) == payment.amount
+        else { throw BillingError.invalidPayment }
         guard !existing.contains(where: { $0.id == payment.id }) else { throw BillingError.duplicatePayment }
         guard payment.amount <= (try outstanding(payments: existing)) else { throw BillingError.overpayment }
     }

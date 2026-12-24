@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [.package(path: "Packages/FakturaCore")],
     targets: [
-        .executableTarget(name: "Faktura", dependencies: ["FakturaCore"], path: "Faktura", resources: [.process("Resources")]),
-        .testTarget(name: "FakturaAppTests", dependencies: ["Faktura"], path: "Tests/FakturaAppTests")
+        .executableTarget(name: "Faktura", dependencies: ["FakturaCore"], path: "Faktura"),
+        .testTarget(name: "FakturaAppTests", dependencies: ["Faktura"], path: "Tests/FakturaAppTests"),
     ]
 )

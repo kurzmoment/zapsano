@@ -6,28 +6,32 @@ import FakturaCore
 /// Renders the immutable invoice snapshot. The caller archives the returned bytes once.
 @MainActor
 enum InvoicePDFRenderer {
-    static let templateVersion = 8
+    static let templateVersion = 9
 
     private static let ink = Brand.documentInk
     private static let muted = NSColor(srgbRed: 0.38, green: 0.40, blue: 0.44, alpha: 1)
-    private static let accent = Brand.documentAccent
     private static let paper = Brand.documentTint
 
-    static func render(invoice: IssuedInvoice) throws -> Data {
+    static func render(
+        invoice: IssuedInvoice, preferences: InvoicePreferences = InvoicePreferences(), reconstructed: Bool = false
+    ) throws -> Data {
         guard invoice.lineTotals.count == invoice.lines.count, invoice.currency == "CZK" else {
             throw RenderingError.invalidSnapshot
         }
         let output = NSMutableData()
         guard let consumer = CGDataConsumer(data: output) else { throw RenderingError.creationFailed }
         var mediaBox = CGRect(x: 0, y: 0, width: 595.28, height: 841.89)
-        let metadata = [
-            kCGPDFContextTitle: "Faktura \(invoice.number)",
-            kCGPDFContextCreator: Brand.name,
-        ] as CFDictionary
+        let metadata =
+            [
+                kCGPDFContextTitle: "Faktura \(invoice.number)",
+                kCGPDFContextCreator: Brand.name,
+            ] as CFDictionary
         guard let context = CGContext(consumer: consumer, mediaBox: &mediaBox, metadata) else {
             throw RenderingError.creationFailed
         }
-        let page = PageWriter(context: context, bounds: mediaBox, invoiceNumber: invoice.number)
+        let page = PageWriter(
+            context: context, bounds: mediaBox, invoiceNumber: invoice.number, preferences: preferences,
+            reconstructed: reconstructed)
         page.beginPage()
         try page.columns([
             .init(text: "DODAVATEL", x: 44, width: 242, fontSize: 8, bold: true, color: muted),
@@ -44,20 +48,21 @@ enum InvoicePDFRenderer {
             .init(text: partyText(invoice.customer), x: 310, width: 241, fontSize: 8.5),
         ])
         page.space(10)
-        page.dates(issueDate: date(invoice.issueDate), dueDate: date(invoice.dueDate))
+        page.dates(zero: invoice.total == 0, issueDate: date(invoice.issueDate), dueDate: date(invoice.dueDate))
         page.space(6)
-        let intro = invoice.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? "Fakturuji Vám za dodané zboží či služby:" : invoice.note
-        try page.textBlock(intro)
-        page.space(6)
+        if !invoice.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            try page.textBlock(invoice.note)
+            page.space(6)
+        }
         page.tableHeader()
         for (index, line) in invoice.lines.enumerated() {
-            try page.columns([
-                .init(text: line.description, x: 44, width: 231),
-                .init(text: decimal(line.quantity) + " " + line.unit, x: 285, width: 66, alignment: .right),
-                .init(text: money(line.unitPrice, maximumFractionDigits: 38), x: 361, width: 85, alignment: .right),
-                .init(text: money(invoice.lineTotals[index]), x: 456, width: 95, alignment: .right),
-            ], repeatTableHeader: true)
+            try page.columns(
+                [
+                    .init(text: line.description, x: 44, width: 231),
+                    .init(text: decimal(line.quantity) + " " + line.unit, x: 285, width: 66, alignment: .right),
+                    .init(text: money(line.unitPrice, maximumFractionDigits: 38), x: 361, width: 85, alignment: .right),
+                    .init(text: money(invoice.lineTotals[index]), x: 456, width: 95, alignment: .right),
+                ], repeatTableHeader: true)
             page.space(1.5)
             page.rule()
             page.space(1.5)
@@ -108,9 +113,11 @@ enum InvoicePDFRenderer {
             invoice.supplier.bankAccount.isEmpty ? "" : "Bankovní účet: \(invoice.supplier.bankAccount)",
             invoice.supplier.iban.map { "IBAN: \($0)" } ?? "",
             invoice.supplier.bic.flatMap { $0.isEmpty ? nil : "BIC/SWIFT: \($0)" } ?? "",
-            [invoice.variableSymbol.isEmpty ? "" : "Variabilní symbol: \(invoice.variableSymbol)",
-             invoice.constantSymbol.flatMap { $0.isEmpty ? nil : "Konstantní symbol: \($0)" } ?? ""]
-                .filter { !$0.isEmpty }.joined(separator: " · "),
+            [
+                invoice.variableSymbol.isEmpty ? "" : "Variabilní symbol: \(invoice.variableSymbol)",
+                invoice.constantSymbol.flatMap { $0.isEmpty ? nil : "Konstantní symbol: \($0)" } ?? "",
+            ]
+            .filter { !$0.isEmpty }.joined(separator: " · "),
         ].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -164,11 +171,13 @@ enum InvoicePDFRenderer {
             paragraph.alignment = alignment
             paragraph.lineSpacing = 1.2
             paragraph.lineBreakMode = .byWordWrapping
-            return NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: fontSize, weight: bold ? .semibold : .regular),
-                .foregroundColor: color,
-                .paragraphStyle: paragraph,
-            ])
+            return NSAttributedString(
+                string: text,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: fontSize, weight: bold ? .semibold : .regular),
+                    .foregroundColor: color,
+                    .paragraphStyle: paragraph,
+                ])
         }
     }
 
@@ -176,11 +185,16 @@ enum InvoicePDFRenderer {
         let context: CGContext
         let bounds: CGRect
         let invoiceNumber: String
+        let reconstructed: Bool
+        let preferences: InvoicePreferences
+        var accent: NSColor { preferences.appearance.ink.color }
         var y: CGFloat = 0
         var pageNumber = 0
         let bottom: CGFloat = 782
 
-        init(context: CGContext, bounds: CGRect, invoiceNumber: String) {
+        init(context: CGContext, bounds: CGRect, invoiceNumber: String, preferences: InvoicePreferences, reconstructed: Bool) {
+            self.reconstructed = reconstructed
+            self.preferences = preferences
             self.context = context
             self.bounds = bounds
             self.invoiceNumber = invoiceNumber
@@ -189,15 +203,15 @@ enum InvoicePDFRenderer {
         func beginPage(repeatTableHeader: Bool = false) {
             context.beginPDFPage(nil)
             pageNumber += 1
-            if let logo = Brand.supplierLogo?.page(at: 1) {
-                let target = CGRect(x: 44, y: bounds.height - 74, width: 64, height: 40)
-                context.saveGState()
-                context.concatenate(logo.getDrawingTransform(.mediaBox, rect: target, rotate: 0, preserveAspectRatio: true))
-                context.drawPDFPage(logo)
-                context.restoreGState()
+            if let data = preferences.appearance.logo, let image = try? DocumentAppearance.image(data) {
+                let scale = min(105 / CGFloat(image.width), 42 / CGFloat(image.height))
+                let size = CGSize(width: CGFloat(image.width) * scale, height: CGFloat(image.height) * scale)
+                context.draw(
+                    image, in: CGRect(x: 44, y: bounds.height - 54 - size.height / 2, width: size.width, height: size.height))
             }
             y = 43
-            drawFixed("FAKTURA", x: 177, top: y, width: 155, height: 30, size: 16, bold: true)
+            drawFixed(
+                "FAKTURA", x: preferences.appearance.logo == nil ? 44 : 177, top: y, width: 155, height: 30, size: 16, bold: true)
             drawFittedLine(invoiceNumber, x: 337, top: y, width: 214, size: 18, color: accent, rightAligned: true)
             y = 84
             if repeatTableHeader { tableHeader() }
@@ -208,15 +222,19 @@ enum InvoicePDFRenderer {
             y = 794
             rule()
             y = contentY
-            drawFittedLine("Faktura \(invoiceNumber)", x: 44, top: 805, width: 325, size: 8, color: muted)
-            context.saveGState()
-            context.translateBy(x: 382, y: bounds.height - 804)
-            context.scaleBy(x: 1, y: -1)
-            context.setFillColor(muted.cgColor)
-            context.addPath(BrandSymbol().path(in: CGRect(x: 0, y: 0, width: 14, height: 14)).cgPath)
-            context.fillPath()
-            context.restoreGState()
-            drawFixed(Brand.name, x: 400, top: 805, width: 65, height: 15, size: 8, color: muted)
+            drawFittedLine(
+                (reconstructed ? "REKONSTRUKCE · " : "") + "Faktura \(invoiceNumber)", x: 44, top: 805, width: 325, size: 8,
+                color: muted)
+            if preferences.appearance.footer {
+                context.saveGState()
+                context.translateBy(x: 382, y: bounds.height - 804)
+                context.scaleBy(x: 1, y: -1)
+                context.setFillColor(muted.cgColor)
+                context.addPath(BrandSymbol().path(in: CGRect(x: 0, y: 0, width: 14, height: 14)).cgPath)
+                context.fillPath()
+                context.restoreGState()
+                drawFixed(Brand.name, x: 400, top: 805, width: 65, height: 15, size: 8, color: muted)
+            }
             drawFixed("Strana \(pageNumber)", x: 477, top: 805, width: 74, height: 15, size: 8, alignment: .right, color: muted)
             context.endPDFPage()
         }
@@ -243,12 +261,13 @@ enum InvoicePDFRenderer {
             fill(x: 36, top: y - 5, width: 523, height: 25, color: paper)
             drawFixed("Položka", x: 44, top: y, width: 231, height: 18, size: 8.5, bold: true, color: accent)
             drawFixed("Množství", x: 285, top: y, width: 66, height: 18, size: 8.5, bold: true, alignment: .right, color: accent)
-            drawFixed("Cena / jedn.", x: 361, top: y, width: 85, height: 18, size: 8.5, bold: true, alignment: .right, color: accent)
+            drawFixed(
+                "Cena / jedn.", x: 361, top: y, width: 85, height: 18, size: 8.5, bold: true, alignment: .right, color: accent)
             drawFixed("Celkem", x: 456, top: y, width: 95, height: 18, size: 8.5, bold: true, alignment: .right, color: accent)
             y += 28
         }
 
-        func dates(issueDate: String, dueDate: String) {
+        func dates(zero: Bool, issueDate: String, dueDate: String) {
             ensureSpace(35)
             drawFixed("VYSTAVENO", x: 44, top: y, width: 150, height: 15, size: 8, bold: true, color: muted)
             drawFixed("SPLATNOST", x: 220, top: y, width: 150, height: 15, size: 8, bold: true, color: muted)
@@ -256,36 +275,34 @@ enum InvoicePDFRenderer {
             y += 16
             drawFixed(issueDate, x: 44, top: y, width: 150, height: 22, size: 9.5, bold: true)
             drawFixed(dueDate, x: 220, top: y, width: 150, height: 22, size: 9.5, bold: true)
-            drawFixed("Bankovním převodem", x: 396, top: y, width: 155, height: 22, size: 9.5)
+            drawFixed(zero ? "Bez úhrady" : "Bankovním převodem", x: 396, top: y, width: 155, height: 22, size: 9.5)
             y += 19
         }
 
         func paymentSummary(invoice: IssuedInvoice) throws {
             var qrImage: CGImage?
-            var fallback: String?
-            do {
-                let payload = try QRPayment.payload(invoice: invoice)
+            if preferences.qr, let payload = try? QRPayment.payload(invoice: invoice) {
                 let filter = CIFilter.qrCodeGenerator()
                 filter.message = Data(payload.utf8)
                 filter.correctionLevel = "M"
                 if let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 10, y: 10)) {
                     qrImage = CIContext(options: [.useSoftwareRenderer: true]).createCGImage(output, from: output.extent)
                 }
-                if qrImage == nil { fallback = "QR kód se nepodařilo vytvořit. Použijte uvedené platební údaje." }
-            } catch {
-                fallback = error.localizedDescription
             }
+            let left: CGFloat = qrImage == nil ? 48 : 184
+            let width = 541 - left
             let totalColumns = [
-                Column(text: "CELKEM K ÚHRADĚ", x: 184, width: 148, fontSize: 8.5, bold: true, color: accent),
-                Column(text: money(invoice.total), x: 338, width: 203, fontSize: 17, bold: true, alignment: .right, color: accent),
+                Column(text: "CELKEM K ÚHRADĚ", x: left, width: 332 - left, fontSize: 8.5, bold: true, color: accent),
+                Column(
+                    text: money(invoice.total), x: 338, width: 203, fontSize: 17, bold: true, alignment: .right, color: accent),
             ]
-            let tax = Column(text: "Dodavatel není plátcem DPH.", x: 184, width: 357, fontSize: 8.5, color: muted)
-            let paymentHeading = Column(text: "PLATEBNÍ ÚDAJE", x: 184, width: 357, fontSize: 8, bold: true, color: muted)
-            let bank = Column(text: paymentText(invoice), x: 184, width: 357, fontSize: 8.5)
-            let explanation = fallback.map { Column(text: $0, x: 184, width: 357, fontSize: 8.5, color: muted) }
-            let rightHeight = (totalColumns.map(measuredHeight).max() ?? 0) + measuredHeight(tax) + measuredHeight(paymentHeading)
-                + measuredHeight(bank) + (explanation.map(measuredHeight) ?? 0) + (explanation == nil ? 26 : 32)
-            let panelHeight = max(148, rightHeight + 24)
+            let tax = Column(text: "Dodavatel není plátcem DPH.", x: left, width: width, fontSize: 8.5, color: muted)
+            let paymentHeading = Column(text: "PLATEBNÍ ÚDAJE", x: left, width: width, fontSize: 8, bold: true, color: muted)
+            let bank = Column(text: paymentText(invoice), x: left, width: width, fontSize: 8.5)
+            let rightHeight =
+                (totalColumns.map(measuredHeight).max() ?? 0) + measuredHeight(tax) + measuredHeight(paymentHeading)
+                + measuredHeight(bank) + 26
+            let panelHeight = max(qrImage == nil ? 0 : 148, rightHeight + 24)
             // Ordinary payment summaries stay whole. Pathological long bank text can continue on the next page.
             ensureSpace(min(panelHeight, bottom - 84))
             let start = y
@@ -299,8 +316,6 @@ enum InvoicePDFRenderer {
                 context.draw(qrImage, in: CGRect(x: 56, y: bounds.height - start - 116, width: 96, height: 96))
                 context.restoreGState()
                 drawFixed("QR platba", x: 44, top: start + 130, width: 120, height: 15, size: 8, alignment: .center, color: muted)
-            } else {
-                drawFixed("QR platba\nnení dostupná", x: 56, top: start + 47, width: 96, height: 40, size: 10, alignment: .center, color: muted)
             }
             y += 12
             try columns(totalColumns)
@@ -310,10 +325,6 @@ enum InvoicePDFRenderer {
             try columns([paymentHeading])
             space(4)
             try columns([bank])
-            if let explanation {
-                space(6)
-                try columns([explanation])
-            }
             if pageNumber == startingPage { y = max(y + 12, start + panelHeight) }
         }
 
@@ -331,8 +342,11 @@ enum InvoicePDFRenderer {
         private func measuredHeight(_ column: Column) -> CGFloat {
             guard !column.text.isEmpty else { return 0 }
             let setter = CTFramesetterCreateWithAttributedString(column.attributedText)
-            return ceil(CTFramesetterSuggestFrameSizeWithConstraints(setter, CFRange(location: 0, length: 0), nil,
-                                                                    CGSize(width: column.width, height: CGFloat.greatestFiniteMagnitude), nil).height) + 3
+            return ceil(
+                CTFramesetterSuggestFrameSizeWithConstraints(
+                    setter, CFRange(location: 0, length: 0), nil,
+                    CGSize(width: column.width, height: CGFloat.greatestFiniteMagnitude), nil
+                ).height) + 3
         }
 
         private func minimumLineHeight(_ column: Column, offset: Int = 0) -> CGFloat {
@@ -357,7 +371,8 @@ enum InvoicePDFRenderer {
             let setters = texts.map { CTFramesetterCreateWithAttributedString($0) }
             var offsets = Array(repeating: 0, count: columns.count)
             while offsets.indices.contains(where: { offsets[$0] < texts[$0].length }) {
-                let firstLineHeight = columns.indices.filter { offsets[$0] < texts[$0].length }
+                let firstLineHeight =
+                    columns.indices.filter { offsets[$0] < texts[$0].length }
                     .map { minimumLineHeight(columns[$0], offset: offsets[$0]) }.max() ?? 0
                 ensureSpace(firstLineHeight, repeatTableHeader: repeatTableHeader)
                 let available = bottom - y
@@ -371,8 +386,10 @@ enum InvoicePDFRenderer {
                 }
                 let height = min(needed, available)
                 for index in columns.indices where offsets[index] < texts[index].length {
-                    let rect = CGRect(x: columns[index].x, y: bounds.height - y - height, width: columns[index].width, height: height)
-                    let frame = CTFramesetterCreateFrame(setters[index], CFRange(location: offsets[index], length: 0), CGPath(rect: rect, transform: nil), nil)
+                    let rect = CGRect(
+                        x: columns[index].x, y: bounds.height - y - height, width: columns[index].width, height: height)
+                    let frame = CTFramesetterCreateFrame(
+                        setters[index], CFRange(location: offsets[index], length: 0), CGPath(rect: rect, transform: nil), nil)
                     let visible = CTFrameGetVisibleStringRange(frame)
                     guard visible.length > 0 else { throw RenderingError.textDoesNotFit }
                     context.textMatrix = .identity
@@ -387,8 +404,11 @@ enum InvoicePDFRenderer {
             }
         }
 
-        private func drawFittedLine(_ text: String, x: CGFloat, top: CGFloat, width: CGFloat, size: CGFloat, color: NSColor, rightAligned: Bool = false) {
-            let line = CTLineCreateWithAttributedString(Column(text: text, x: x, width: width, fontSize: size, color: color).attributedText)
+        private func drawFittedLine(
+            _ text: String, x: CGFloat, top: CGFloat, width: CGFloat, size: CGFloat, color: NSColor, rightAligned: Bool = false
+        ) {
+            let line = CTLineCreateWithAttributedString(
+                Column(text: text, x: x, width: width, fontSize: size, color: color).attributedText)
             let textWidth = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
             let scale = min(1, width / max(textWidth, 1))
             context.saveGState()
@@ -400,8 +420,12 @@ enum InvoicePDFRenderer {
             context.restoreGState()
         }
 
-        private func drawFixed(_ text: String, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, size: CGFloat, bold: Bool = false, alignment: NSTextAlignment = .left, color: NSColor? = nil) {
-            let column = Column(text: text, x: x, width: width, fontSize: size, bold: bold, alignment: alignment, color: color ?? ink)
+        private func drawFixed(
+            _ text: String, x: CGFloat, top: CGFloat, width: CGFloat, height: CGFloat, size: CGFloat, bold: Bool = false,
+            alignment: NSTextAlignment = .left, color: NSColor? = nil
+        ) {
+            let column = Column(
+                text: text, x: x, width: width, fontSize: size, bold: bold, alignment: alignment, color: color ?? ink)
             let setter = CTFramesetterCreateWithAttributedString(column.attributedText)
             let path = CGPath(rect: CGRect(x: x, y: bounds.height - top - height, width: width, height: height), transform: nil)
             context.textMatrix = .identity

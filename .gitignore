@@ -25,3 +25,6 @@ output/
 
 # Private planning and development notes
 /PLAN.md
+
+# Default exports contain private invoice data
+Zaps*no-zaloha*.json

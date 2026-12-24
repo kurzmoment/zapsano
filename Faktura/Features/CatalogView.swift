@@ -1,5 +1,5 @@
-import SwiftUI
 import FakturaCore
+import SwiftUI
 
 private func matchingCatalogItems(_ items: [CatalogItem], query: String) -> [CatalogItem] {
     let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -13,7 +13,8 @@ private struct CatalogItemLabel: View {
         HStack(spacing: 20) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.description).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                Text(item.unit.isEmpty ? "Bez jednotky" : "Jednotka: \(item.unit)").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text(item.unit.isEmpty ? "Bez jednotky" : "Jednotka: \(item.unit)").font(.system(size: 12)).foregroundStyle(
+                    .secondary)
             }
             Spacer()
             Text(unitRate(item.unitPrice)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
@@ -41,21 +42,39 @@ struct CatalogView: View {
             HStack {
                 DeskSearchField(placeholder: "Hledat v ceníku", text: $search).frame(width: 280)
                 Spacer()
-                Text("\(items.count) položek").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Položky · \(items.count)").font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Text("Položku vložíte do faktury přes Vybrat z ceníku. Změny ceníku nemění dříve vystavené doklady.")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
             if let error { Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout) }
             if items.isEmpty {
-                ContentUnavailableView(store.catalogItems.isEmpty ? "Ceník je zatím prázdný" : "Žádná odpovídající položka", systemImage: "list.bullet.rectangle", description: Text(store.catalogItems.isEmpty ? "Přidejte službu nebo zboží s jednotkou a sazbou. Položky můžete uložit také přímo při psaní faktury." : "Zkuste jiný název nebo jednotku."))
+                ContentUnavailableView(
+                    store.catalogItems.isEmpty ? "Ceník je zatím prázdný" : "Žádná odpovídající položka",
+                    systemImage: "list.bullet.rectangle",
+                    description: Text(
+                        store.catalogItems.isEmpty
+                            ? "Přidejte službu nebo zboží s jednotkou a sazbou. Položky můžete uložit také přímo při psaní faktury."
+                            : "Zkuste jiný název nebo jednotku."))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { item in
                             HStack(spacing: 16) {
-                                Button { editor = item } label: { CatalogItemLabel(item: item) }.buttonStyle(.plain)
-                                Button { editor = item } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Upravit položku").accessibilityLabel("Upravit \(item.description)")
-                                Button(role: .destructive) { deleting = item } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Smazat z ceníku").accessibilityLabel("Smazat \(item.description)")
+                                Button {
+                                    editor = item
+                                } label: {
+                                    CatalogItemLabel(item: item)
+                                }.buttonStyle(.plain)
+                                Button {
+                                    editor = item
+                                } label: {
+                                    Image(systemName: "pencil")
+                                }.buttonStyle(.plain).help("Upravit položku").accessibilityLabel("Upravit \(item.description)")
+                                Button(role: .destructive) {
+                                    deleting = item
+                                } label: {
+                                    Image(systemName: "trash")
+                                }.buttonStyle(.plain).help("Smazat z ceníku").accessibilityLabel("Smazat \(item.description)")
                             }.padding(.horizontal, 16).padding(.vertical, 8)
                             Divider()
                         }
@@ -63,17 +82,26 @@ struct CatalogView: View {
                 }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Desk.line))
             }
-        }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Desk.canvas)
-        .sheet(item: $editor) { item in
-            CatalogItemForm(item: item, isNew: !store.catalogItems.contains(where: { $0.id == item.id })) { try store.saveCatalogItem($0) }
-        }
-        .confirmationDialog("Smazat položku z ceníku?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-            Button("Smazat položku", role: .destructive) {
-                guard let item = deleting else { return }
-                do { try store.deleteCatalogItem(id: item.id); error = nil } catch { self.error = error.localizedDescription }
-                deleting = nil
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Desk.canvas)
+            .sheet(item: $editor) { item in
+                CatalogItemForm(item: item, isNew: !store.catalogItems.contains(where: { $0.id == item.id })) {
+                    try store.saveCatalogItem($0)
+                }
             }
-        } message: { Text("\(deleting?.description ?? "")\nPoložky na uložených fakturách zůstanou zachované.") }
+            .confirmationDialog(
+                "Smazat položku z ceníku?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })
+            ) {
+                Button("Smazat položku", role: .destructive) {
+                    guard let item = deleting else { return }
+                    do {
+                        try store.deleteCatalogItem(id: item.id)
+                        error = nil
+                    } catch { self.error = error.localizedDescription }
+                    deleting = nil
+                }
+            } message: {
+                Text("\(deleting?.description ?? "")\nPoložky na uložených fakturách zůstanou zachované.")
+            }
     }
 }
 
@@ -89,21 +117,27 @@ private struct CatalogItemForm: View {
     @State private var error: String?
 
     init(item: CatalogItem, isNew: Bool, save: @escaping (CatalogItem) throws -> Void) {
-        self.item = item; self.isNew = isNew; self.save = save
+        self.item = item
+        self.isNew = isNew
+        self.save = save
         _description = State(initialValue: item.description)
         _unit = State(initialValue: item.unit)
         _unitPreset = State(initialValue: ["hod", "den", "ks"].contains(item.unit) ? item.unit : "custom")
         _price = State(initialValue: decimalText(item.unitPrice))
     }
     private var presetUnit: Binding<String> {
-        Binding(get: { unitPreset }, set: {
-            unitPreset = $0
-            unit = $0 == "custom" ? "" : $0
-        })
+        Binding(
+            get: { unitPreset },
+            set: {
+                unitPreset = $0
+                unit = $0 == "custom" ? "" : $0
+            })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            DeskHeading(title: isNew ? "Nová položka ceníku" : "Upravit položku", subtitle: "Sazba se použije za jednu zvolenou jednotku.")
+            DeskHeading(
+                title: isNew ? "Nová položka ceníku" : "Upravit položku", subtitle: "Sazba se použije za jednu zvolenou jednotku."
+            )
             DeskField(label: "Popis na faktuře", text: $description, placeholder: "Např. Vývoj aplikace", multiline: true)
             Picker("Jednotka", selection: presetUnit) {
                 Text("Hodina · hod").tag("hod")
@@ -121,8 +155,10 @@ private struct CatalogItemForm: View {
                 Spacer()
                 Button("Uložit položku") {
                     do {
-                        let updated = CatalogItem(id: item.id, description: description, unit: unit, unitPrice: try DecimalInput.parse(price))
-                        try save(updated); dismiss()
+                        let updated = CatalogItem(
+                            id: item.id, description: description, unit: unit, unitPrice: try DecimalInput.parse(price))
+                        try save(updated)
+                        dismiss()
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(DeskPrimaryButton()).keyboardShortcut(.defaultAction)
             }
@@ -140,23 +176,36 @@ struct CatalogPickerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
-                DeskHeading(title: "Vybrat z ceníku", subtitle: "Vložíme popis, jednotku a sazbu. Množství pak upravíte ve faktuře.")
+                DeskHeading(
+                    title: "Vybrat z ceníku", subtitle: "Vložíme popis, jednotku a sazbu. Množství pak upravíte ve faktuře.")
                 Spacer()
                 Button("Zavřít") { dismiss() }.buttonStyle(DeskSecondaryButton()).keyboardShortcut(.cancelAction)
             }
             DeskSearchField(placeholder: "Hledat v ceníku", text: $search).frame(width: 280)
             if items.isEmpty {
-                ContentUnavailableView(store.catalogItems.isEmpty ? "Ceník je zatím prázdný" : "Žádná odpovídající položka", systemImage: "list.bullet.rectangle", description: Text(store.catalogItems.isEmpty ? "Napište položku ve faktuře a zvolte Uložit do ceníku, nebo ji přidejte v sekci Ceník." : "Zkuste upravit hledání."))
+                ContentUnavailableView(
+                    store.catalogItems.isEmpty ? "Ceník je zatím prázdný" : "Žádná odpovídající položka",
+                    systemImage: "list.bullet.rectangle",
+                    description: Text(
+                        store.catalogItems.isEmpty
+                            ? "Napište položku ve faktuře a zvolte Uložit do ceníku, nebo ji přidejte v sekci Ceník."
+                            : "Zkuste upravit hledání."))
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(items) { item in
-                            Button { select(item); dismiss() } label: { CatalogItemLabel(item: item).padding(.horizontal, 16).padding(.vertical, 8) }.buttonStyle(.plain)
+                            Button {
+                                select(item)
+                                dismiss()
+                            } label: {
+                                CatalogItemLabel(item: item).padding(.horizontal, 16).padding(.vertical, 8)
+                            }.buttonStyle(.plain)
                             Divider()
                         }
                     }
                 }.background(Desk.surface, in: RoundedRectangle(cornerRadius: 8))
             }
-        }.padding(26).frame(width: 760, height: min(600, (NSScreen.main?.visibleFrame.height ?? 900) - 120)).background(Desk.canvas)
+        }.padding(26).frame(width: 760, height: min(600, (NSScreen.main?.visibleFrame.height ?? 900) - 120)).background(
+            Desk.canvas)
     }
 }

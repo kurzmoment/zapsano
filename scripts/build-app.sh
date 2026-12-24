@@ -7,9 +7,7 @@ mkdir -p "$APP_DIR/Contents/MacOS"
 mkdir -p "$APP_DIR/Contents/Resources"
 cp .build/release/Faktura "$APP_DIR/Contents/MacOS/Faktura"
 cp Branding/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
-cp Faktura/Resources/SupplierLogo.pdf "$APP_DIR/Contents/Resources/SupplierLogo.pdf"
-cp Faktura/Resources/Manrope-OFL.txt "$APP_DIR/Contents/Resources/Manrope-OFL.txt"
-cp Faktura/Resources/SupplierLogo-Provenance.txt "$APP_DIR/Contents/Resources/SupplierLogo-Provenance.txt"
+rm -f "$APP_DIR/Contents/Resources/"{SupplierLogo.pdf,Manrope-OFL.txt,SupplierLogo-Provenance.txt}
 cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -21,8 +19,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.finance</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>0.3.0</string>
+<key>CFBundleVersion</key><string>3</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>CFBundleDevelopmentRegion</key><string>cs</string>
